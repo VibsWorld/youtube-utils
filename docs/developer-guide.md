@@ -1,0 +1,173 @@
+# youtube_utils — Developer Guide
+
+This document describes the architecture and internals of the `youtube_utils` console application, which lists the comments of a YouTube video through the **YouTube Data API v3**.
+
+## 1. Goals and scope
+
+- Read **all** comments (top-level threads + replies) for a single video.
+- Authenticate with **OAuth 2.0** using a Desktop ("installed") client — no API key required.
+- Use **native, typed `HttpClient`** instances registered through **`IHttpClientFactory`** (no hand-rolled `HttpClient`, no external REST SDK).
+- Cache the OAuth token so consent happens only once.
+
+## 2. Technology
+
+| Concern | Choice |
+|---------|--------|
+| Runtime | .NET 8 (LTS) |
+| Host / DI | `Microsoft.Extensions.Hosting` (`Host.CreateApplicationBuilder`) |
+| HTTP | `Microsoft.Extensions.Http` (`AddHttpClient<T>`), `System.Net.Http.Json` |
+| JSON | `System.Text.Json` (in-box) |
+| OAuth loopback | Raw `System.Net.Sockets.TcpListener` (no admin/URL-ACL, no extra dependency) |
+
+## 3. Architecture overview
+
+```
+Program.cs (composition root)
+    │  registers options + credentials + typed clients + services
+    ▼
+App ──► YouTubeDataClient ──► AccessTokenHandler ──► ITokenProvider (TokenService)
+                                   │                     │
+                                   │                     ├──► TokenStore (credentials file)
+                                   │                     └──► GoogleOAuthService ──► OAuthClient
+                                   └── (adds "Authorization: Bearer …" header)
+```
+
+### 3.1 Composition root (`Program.cs`)
+
+`Host.CreateApplicationBuilder` is used for configuration, logging and dependency injection. The key registrations:
+
+```csharp
+// Options + credentials (resolved once, injected as singletons)
+builder.Services.AddSingleton(options);
+builder.Services.AddSingleton(LoadCredentials(options.CredentialsPath));
+
+// Typed client for the Google OAuth token endpoint
+builder.Services.AddHttpClient<OAuthClient>(c => c.BaseAddress = new Uri("https://oauth2.googleapis.com/"));
+
+// Token pipeline
+builder.Services.AddSingleton<TokenStore>();
+builder.Services.AddSingleton<GoogleOAuthService>();
+builder.Services.AddSingleton<TokenService>();
+builder.Services.AddSingleton<ITokenProvider>(sp => sp.GetRequiredService<TokenService>());
+
+// Typed client for the Data API, with a bearer-token DelegatingHandler on its pipeline
+builder.Services.AddTransient<AccessTokenHandler>();
+builder.Services.AddHttpClient<YouTubeDataClient>(c =>
+{
+    c.BaseAddress = new Uri("https://www.googleapis.com/youtube/v3/");
+    c.Timeout = TimeSpan.FromSeconds(60);
+}).AddHttpMessageHandler<AccessTokenHandler>();
+```
+
+## 4. Typed `HttpClient` clients
+
+Two typed clients are injected by constructor — the idiomatic `IHttpClientFactory` pattern:
+
+- **`OAuthClient`** — calls `POST /token` at `https://oauth2.googleapis.com/` for the authorization-code exchange and token refresh.
+- **`YouTubeDataClient`** — calls `GET commentThreads` at `https://www.googleapis.com/youtube/v3/`.
+
+**`AccessTokenHandler`** is a `DelegatingHandler` added to the `YouTubeDataClient` pipeline. Before each request it asks `ITokenProvider` for a current access token and sets `Authorization: Bearer <token>`. This keeps token handling out of the client's business logic.
+
+Token acquisition is also triggered **eagerly** in `App.RunAsync()` before the first API call, so the interactive consent step is not bounded by the Data API client's `HttpClient.Timeout`.
+
+## 5. Authentication flow (OAuth 2.0 authorization code)
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#e1f5fe', 'primaryTextColor': '#0d47a1', 'primaryBorderColor': '#01579b', 'lineColor': '#37474f', 'secondaryColor': '#fff3e0', 'tertiaryColor': '#ffffff' }}}%%
+sequenceDiagram
+    autonumber
+    participant App as Console App
+    participant Loopback as LoopbackRedirectListener
+    participant Browser
+    participant Google as Google OAuth
+    participant YT as YouTube Data API v3
+
+    App->>App: Load credentials + cached token
+    alt No valid cached token
+        App->>Loopback: Start listener on 127.0.0.1 ephemeral port
+        App->>Browser: Open authorization URL
+        Browser->>Google: GET /o/oauth2/auth
+        Google->>Browser: Redirect to redirect_uri with code
+        Browser->>Loopback: GET /?code=...
+        Loopback->>Loopback: Parse code, render HTML response
+        Loopback-->>App: Return code
+        App->>Google: POST /token (authorization_code)
+        Google-->>App: access_token + refresh_token
+        App->>App: Persist token to disk
+    end
+    loop While nextPageToken present
+        App->>YT: GET /youtube/v3/commentThreads
+        YT-->>App: Comment threads + nextPageToken
+    end
+    App->>App: Flatten threads + replies, print
+```
+
+Details worth knowing:
+
+- **Loopback listener.** `LoopbackRedirectListener` binds a raw `TcpListener` to `127.0.0.1` on an ephemeral port, reads the browser's redirected GET, extracts `code` (or `error`), and replies with a small HTML page. This avoids the URL-ACL / admin privileges that `HttpListener` sometimes requires and needs no extra packages.
+- **Request parameters.** `client_id`, `redirect_uri`, `response_type=code`, `scope=youtube.force-ssl`, `access_type=offline`, `prompt=consent`. `access_type=offline` + `prompt=consent` guarantee a refresh token.
+- **Token lifetime.** `TokenService` keeps the token in memory and refreshes it when it is within 30 seconds of expiry. `TokenStore` persists it to the credentials file's `token` section (preserving the existing `installed` section).
+
+## 6. Data retrieval and pagination
+
+`App.RunAsync()`:
+
+1. Resolves the video id (`ResolveVideoId`) from an id, `youtube.com/watch?v=`, `youtu.be/`, or Shorts URL.
+2. Ensures the token is present.
+3. Calls `YouTubeDataClient.ListCommentThreadsAsync` with `part=snippet,replies`, `textFormat=plainText`, `maxResults`, and the current `pageToken`.
+4. Accumulates threads and follows `nextPageToken` until it is null (or `--limit` is reached).
+5. Flattens each thread into its top-level comment followed by its replies, and prints them.
+
+## 7. Models
+
+`Models/YouTubeModels.cs` holds the response DTOs — `CommentThreadListResponse`, `CommentThread`, `CommentThreadSnippet`, `Comment`, `CommentSnippet`, `CommentReplies`, `PageInfo`, plus `YouTubeErrorResponse`/`YouTubeApiException` for API errors. Properties are mapped with `[JsonPropertyName]` to the API's camelCase field names.
+
+`Auth/Models.cs` holds `GoogleOAuthCredentials`, `TokenResponse` (token endpoint), and `StoredToken` (disk cache).
+
+## 8. Ordering
+
+The app does **not** re-sort results. It relies on the API's default `order=time`, which returns threads **newest-first** by the top-level comment's publish time. Replies are nested under their parent, so a flattened list is not a strict global time sort. There is no "oldest-first" server option (`order` accepts only `time` and `relevance`); a global/ascending sort would be client-side work.
+
+## 9. Security notes
+
+- The OAuth **client secret is read at runtime** from the credentials JSON path — it is never hard-coded or committed.
+- The cached token lives in the credentials file (`~/.claude/.credentials.google.json` by default), alongside the client secret, and is intentionally kept outside the repository.
+- Tokens are never logged. The default `HttpClient` logging shown at `Information` level does not include the `Authorization` header.
+- If secrets ever need to be committed, follow the project's password policy (blank them, commit, restore locally).
+
+## 10. Extension points
+
+- **API-key auth** — public comment reads also work with a plain API key (no OAuth). Add an alternative handler/client that appends `?key=…`, or switch the auth header, and the rest of the pipeline is unchanged.
+- **Other endpoints** — `YouTubeDataClient` can gain `videos.list`, `search.list`, etc., by adding methods and models, reusing the same bearer-token handler.
+- **Sorting** — add a client-side sort over the flattened comment list (e.g. ascending, or global chronological across top-level + replies).
+
+## 11. Credentials file structure
+
+The app reads both its OAuth client credentials and its cached token from a single JSON file — `~/.claude/.credentials.google.json` by default (override with `--credentials <path>`). It has two top-level sections:
+
+```json
+{
+  "installed": {
+    "client_id": "<your-client-id>.apps.googleusercontent.com",
+    "project_id": "<gcp-project-id>",
+    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+    "token_uri": "https://oauth2.googleapis.com/token",
+    "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+    "client_secret": "<your-client-secret>",
+    "redirect_uris": ["http://localhost"]
+  },
+  "token": {
+    "access_token": "<short-lived-access-token>",
+    "refresh_token": "<long-lived-refresh-token>",
+    "scope": "https://www.googleapis.com/auth/youtube.force-ssl",
+    "token_type": "Bearer",
+    "expires_at_utc": "2026-12-02T14:07:04+00:00"
+  }
+}
+```
+
+- **`installed`** — the OAuth 2.0 "Desktop app" client, in Google's standard `client_secret.json` format. The app reads `client_id` and `client_secret` (for the authorization and refresh calls) but models and preserves every field, so writing the `token` section back never drops anything.
+- **`token`** — the cached token, added by this app on first consent and updated on every silent refresh. Delete this section to force a fresh consent.
+
+Both sections are secrets; the file lives outside the repository and must never be committed.
+
