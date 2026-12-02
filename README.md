@@ -1,6 +1,6 @@
 # youtube_utils
 
-A .NET 10 console application for the **YouTube Data API v3**. By default it watches a video for new comments and emails you; with `--once` it lists every comment. It authenticates with OAuth 2.0 (Desktop app) and fetches comments through native, typed `HttpClient` instances registered via `IHttpClientFactory`.
+A .NET 10 console application for the **YouTube Data API v3**. By default it watches a video for new comments (and, optionally, a channel for new uploads) and emails you; with `--once` it lists every comment. It authenticates with OAuth 2.0 (Desktop app) and fetches data through native, typed `HttpClient` instances registered via `IHttpClientFactory`.
 
 > Repository: <https://github.com/VibsWorld/youtube-utils>
 
@@ -9,7 +9,8 @@ A .NET 10 console application for the **YouTube Data API v3**. By default it wat
 1. Resolves a video id from a raw id or a watch/shorts URL (prompted on launch if not passed).
 2. Authenticates to Google (one-time browser consent, cached afterwards).
 3. **Watch mode (default):** checks the newest `FetchCount` comments every `IntervalSeconds` and emails you when a new comment or reply appears.
-4. **One-shot mode (`--once`):** pages through `commentThreads.list` and prints every comment and reply, newest-first, optionally writing the full JSON snapshot to disk.
+4. **Channel watch (optional):** when enabled, checks a channel's newest uploads every `IntervalSeconds` and emails you when a new video appears.
+5. **One-shot mode (`--once`):** pages through `commentThreads.list` and prints every comment and reply, newest-first, optionally writing the full JSON snapshot to disk.
 
 ## Prerequisites
 
@@ -64,6 +65,7 @@ On launch the app asks you to paste a YouTube video URL or id (press Enter to us
 | Parameter | Alias | Default | Description |
 |-----------|-------|---------|-------------|
 | `--video <id\|url>` | `-v` | prompted | Video id, or a `youtube.com/watch?v=`, `youtu.be/`, or Shorts URL. Prompted on launch if omitted (Enter → sample). |
+| `--channel <id\|handle>` | — | _(none)_ | Channel id (`UC…`) or `@handle` to watch for new uploads. Passing it enables channel watch. |
 | `--credentials <path>` | — | `~/.claude/.credentials.google.json` | Path to the OAuth client credentials JSON. |
 | `--output <path>` | `-o` | _(none)_ | Write the full comment-thread JSON snapshot to this file. |
 | `--limit <n>` | — | `0` (all) | Stop after `n` comment threads. |
@@ -126,11 +128,35 @@ Configuration (`appsettings.json`):
     "Enabled": true,
     "Recipients": [ "recipient@example.com" ],
     "MaxCommentsInEmail": 10
+  },
+  "ChannelWatch": {
+    "Enabled": false,
+    "ChannelId": "UC…",
+    "FetchCount": 10,
+    "MaxVideosInEmail": 5,
+    "IncludeMembershipCheck": true
   }
 }
 ```
 
 `FetchCount` is capped at YouTube's 100-per-page maximum. `appsettings.json` holds the SMTP password, so it is **git-ignored**. Copy `appsettings.example.json` to `appsettings.json` and fill in real values.
+
+### Channel watch (new-upload notifications)
+
+Set `ChannelWatch.Enabled` to `true` and `ChannelWatch.ChannelId` to a channel id (`UC…`), an `@handle`, or a legacy username — or pass `--channel <id|handle>` on the command line, which enables channel watch automatically. The watcher then:
+
+1. Resolves the channel's uploads playlist (`channels.list` → `contentDetails.relatedPlaylists.uploads`).
+2. Every `Polling.IntervalSeconds`, reads the newest `ChannelWatch.FetchCount` uploads (`playlistItems.list`, `order=date` → newest first).
+3. Emails a summary of new videos (capped at `ChannelWatch.MaxVideosInEmail`, `0` = all) and prints the latest 5 uploads each poll. The first poll only records a baseline and never emails.
+
+Stop the watcher with Ctrl+C.
+
+#### Members-only vs. public videos
+
+The YouTube Data API v3 has **no field** that marks a video as members-only. Two consequences worth knowing:
+
+- **Members-only videos are not returned** in a channel's uploads `playlistItems.list` unless the authenticated Google account is a channel member — so the watcher can only see videos that account is allowed to see.
+- For videos it *can* see, the API hides `statistics.viewCount` on members-only videos while public videos return it. When `ChannelWatch.IncludeMembershipCheck` is `true` (the default), each new upload is labelled **"public"** or **"members-only (likely — view count hidden)"** in the console and email. This is a heuristic, not an authoritative flag (e.g. some live/premiere videos can also hide the count).
 
 ## Development
 

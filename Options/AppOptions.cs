@@ -14,6 +14,12 @@ public sealed class AppOptions
     /// <summary>True when the video was supplied on the command line (suppresses the launch prompt).</summary>
     public bool VideoProvided { get; set; }
 
+    /// <summary>YouTube channel id/handle to watch for new uploads (watch mode).</summary>
+    public string ChannelId { get; set; } = "";
+
+    /// <summary>True when a channel was supplied on the command line (enables channel watch).</summary>
+    public bool ChannelProvided { get; set; }
+
     /// <summary>Path to the Google OAuth client credentials JSON file.</summary>
     public string CredentialsPath { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -54,6 +60,10 @@ public sealed class AppOptions
                     options.Video = Next();
                     options.VideoProvided = true;
                     break;
+                case "--channel":
+                    options.ChannelId = Next();
+                    options.ChannelProvided = true;
+                    break;
                 case "--credentials":
                     options.CredentialsPath = Next();
                     break;
@@ -93,13 +103,14 @@ public sealed class AppOptions
     private static void PrintUsage()
     {
         Console.WriteLine("""
-            YouTube Data API v3 — comment lister
+            YouTube Data API v3 — comment lister + channel upload watcher
 
             Usage:
               youtube_utils [options]
 
             Options:
               --video, -v <id|url>      Video id or watch/shorts URL (prompted if omitted)
+              --channel <id|handle>     Channel id (UC…) or @handle to watch for new uploads
               --credentials <path>      Google OAuth client credentials JSON (default: ~/.claude/.credentials.google.json)
               --output, -o <path>       Write the full comment-thread JSON snapshot to this file
               --limit <n>               Stop after n comment threads (0 = all pages)

@@ -44,6 +44,15 @@ builder.Services.AddSingleton(
 builder.Services.AddSingleton(
     builder.Configuration.GetSection("Notifications").Get<NotificationOptions>() ?? new NotificationOptions());
 
+var channelWatch =
+    builder.Configuration.GetSection("ChannelWatch").Get<ChannelWatchOptions>() ?? new ChannelWatchOptions();
+if (options.ChannelProvided)
+{
+    channelWatch.Enabled = true;
+    channelWatch.ChannelId = options.ChannelId;
+}
+builder.Services.AddSingleton(channelWatch);
+
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
 builder.Services.AddSingleton<App>();
@@ -51,6 +60,23 @@ builder.Services.AddSingleton<App>();
 if (options.Watch)
 {
     builder.Services.AddHostedService<CommentPollingService>();
+
+    if (channelWatch.Enabled)
+    {
+        if (string.IsNullOrWhiteSpace(channelWatch.ChannelId))
+        {
+            channelWatch.ChannelId = PromptForChannel();
+        }
+
+        if (!string.IsNullOrWhiteSpace(channelWatch.ChannelId))
+        {
+            builder.Services.AddHostedService<ChannelPollingService>();
+        }
+        else
+        {
+            Console.WriteLine("Channel watch is enabled but no channel id was provided — skipping channel notifications.");
+        }
+    }
 }
 
 using var host = builder.Build();
@@ -77,6 +103,13 @@ static string PromptForVideo()
     }
 
     return input;
+}
+
+static string PromptForChannel()
+{
+    Console.WriteLine("Paste a YouTube channel id or @handle to watch for new uploads:");
+    Console.Write("> ");
+    return Console.ReadLine()?.Trim() ?? string.Empty;
 }
 
 static GoogleOAuthCredentials LoadCredentials(string path)

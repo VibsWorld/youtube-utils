@@ -8,6 +8,7 @@ Repository: <https://github.com/VibsWorld/youtube-utils>
 
 - **One-shot** (`--once`): read **all** comments (top-level threads + replies) for a single video.
 - **Watch** (default): poll the **newest `Polling.FetchCount`** comments on an interval and email on new comments.
+- **Channel watch** (optional): poll the **newest `ChannelWatch.FetchCount`** uploads of a channel on an interval and email on new videos.
 - Authenticate with **OAuth 2.0** using a Desktop ("installed") client — no API key required.
 - Use **native, typed `HttpClient`** instances registered through **`IHttpClientFactory`** (no hand-rolled `HttpClient`, no external REST SDK).
 - Cache the OAuth token so consent happens only once.
@@ -64,14 +65,16 @@ builder.Services.AddHttpClient<YouTubeDataClient>(c =>
 }).AddHttpMessageHandler<AccessTokenHandler>();
 ```
 
-In watch mode (the default) the composition root additionally binds three config sections from `appsettings.json` — `Polling`, `EmailSettings`, and `Notifications` — registers an `IEmailSender` (`SmtpEmailSender`), and adds `CommentPollingService` as a hosted service (`--once` runs the one-shot `App` instead):
+In watch mode (the default) the composition root additionally binds four config sections from `appsettings.json` — `Polling`, `EmailSettings`, `Notifications`, and `ChannelWatch` — registers an `IEmailSender` (`SmtpEmailSender`), and adds `CommentPollingService` as a hosted service, plus `ChannelPollingService` when channel watching is enabled (`--once` runs the one-shot `App` instead):
 
 ```csharp
 builder.Services.AddSingleton(builder.Configuration.GetSection("Polling").Get<PollingOptions>() ?? new());
 builder.Services.AddSingleton(builder.Configuration.GetSection("EmailSettings").Get<EmailSettings>() ?? new());
 builder.Services.AddSingleton(builder.Configuration.GetSection("Notifications").Get<NotificationOptions>() ?? new());
+builder.Services.AddSingleton(builder.Configuration.GetSection("ChannelWatch").Get<ChannelWatchOptions>() ?? new());
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 if (options.Watch) builder.Services.AddHostedService<CommentPollingService>();
+if (options.Watch && channelWatch.Enabled) builder.Services.AddHostedService<ChannelPollingService>();
 ```
 
 ## 4. Typed `HttpClient` clients
@@ -150,9 +153,19 @@ New-comment detection is id-based, so it does not flag edits or deletions — on
 
 `SmtpEmailSender` wraps the in-box `System.Net.Mail.SmtpClient` (no extra package), reading host/port/credentials from `EmailSettings` and recipients from `Notifications`. The email is plain text; each new comment is listed with author, timestamp, text, and its `youtube.com/watch?v=…&lc=…` permalink, capped at `Notifications.MaxCommentsInEmail` (newest first; `0` = all).
 
+### 7.1 Channel-upload watcher
+
+`ChannelPollingService` (a second `BackgroundService`, registered only when `ChannelWatch.Enabled` is true and a channel id is configured) watches a channel's uploads on the same interval:
+
+1. Resolve the channel via `channels.list` (`part=snippet,contentDetails`, filtered by `id` for a `UC…` id or `forHandle` otherwise) to obtain `contentDetails.relatedPlaylists.uploads`.
+2. Fetch the **newest `ChannelWatch.FetchCount`** items from that playlist (`playlistItems.list`, `part=snippet`, `order=date` → newest first; YouTube caps a page at 50).
+3. Diff `snippet.resourceId.videoId` against an in-memory `HashSet` of known ids — the first poll only baselines; later new ids print and email via `IEmailSender`, capped at `ChannelWatch.MaxVideosInEmail` (`0` = all). Each poll also prints the latest 5 uploads.
+
+**Membership classification.** The Data API v3 has no members-only flag. Members-only videos are simply absent from the uploads playlist unless the authenticated account is a member, so the watcher only ever sees videos that account can access. For videos it *can* see, `ChannelPollingService` optionally labels each new upload by calling `videos.list` (`part=statistics`): a missing `statistics.viewCount` is treated as **"members-only (likely)"**, a present count as **"public"**. This is a heuristic, not authoritative — live/premiere videos can also hide the count. Set `ChannelWatch.IncludeMembershipCheck` to `false` to skip the extra call.
+
 ## 8. Models
 
-`Models/YouTubeModels.cs` holds the response DTOs — `CommentThreadListResponse`, `CommentThread`, `CommentThreadSnippet`, `Comment`, `CommentSnippet`, `CommentReplies`, `PageInfo`, plus `YouTubeErrorResponse`/`YouTubeApiException` for API errors. Properties are mapped with `[JsonPropertyName]` to the API's camelCase field names.
+`Models/YouTubeModels.cs` holds the comment response DTOs — `CommentThreadListResponse`, `CommentThread`, `CommentThreadSnippet`, `Comment`, `CommentSnippet`, `CommentReplies`, `PageInfo`, plus `YouTubeErrorResponse`/`YouTubeApiException` for API errors. `Models/ChannelModels.cs` holds the channel/upload DTOs — `ChannelListResponse`, `ChannelItem`, `ChannelContentDetails`, `PlaylistItemListResponse`, `PlaylistItem`, `VideoListResponse`, `VideoItem`, `VideoStatistics`. Properties are mapped with `[JsonPropertyName]` to the API's camelCase field names.
 
 `Auth/Models.cs` holds `GoogleOAuthCredentials` (the credentials-file shape, including the cached token), `TokenResponse` (token endpoint), and `StoredToken` (the cached token, persisted in the credentials file).
 
