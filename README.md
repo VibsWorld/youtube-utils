@@ -2,6 +2,8 @@
 
 A .NET 10 console application that lists every comment on a YouTube video using the **YouTube Data API v3**. It authenticates with OAuth 2.0 (Desktop app) and fetches comments through native, typed `HttpClient` instances registered via `IHttpClientFactory`.
 
+> Repository: <https://github.com/VibsWorld/youtube-utils>
+
 ## What it does
 
 1. Resolves a video id from a raw id or a watch/shorts URL.
@@ -82,6 +84,17 @@ dotnet run -- --credentials "D:\secrets\google.json"
 ```
 
 > `--` separates `dotnet run`'s own options from the application's arguments.
+
+## Development
+
+```bash
+git clone https://github.com/VibsWorld/youtube-utils.git
+cd youtube-utils
+dotnet build
+dotnet run -- --help
+```
+
+There is no automated test suite yet.
 
 ## Output & ordering
 

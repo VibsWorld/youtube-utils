@@ -2,6 +2,8 @@
 
 This document describes the architecture and internals of the `youtube_utils` console application, which lists the comments of a YouTube video through the **YouTube Data API v3**.
 
+Repository: <https://github.com/VibsWorld/youtube-utils>
+
 ## 1. Goals and scope
 
 - Read **all** comments (top-level threads + replies) for a single video.
@@ -18,6 +20,8 @@ This document describes the architecture and internals of the `youtube_utils` co
 | HTTP | `Microsoft.Extensions.Http` (`AddHttpClient<T>`), `System.Net.Http.Json` |
 | JSON | `System.Text.Json` (in-box) |
 | OAuth loopback | Raw `System.Net.Sockets.TcpListener` (no admin/URL-ACL, no extra dependency) |
+
+Target framework `net10.0`. NuGet packages: `Microsoft.Extensions.Hosting` 10.0.15 and `Microsoft.Extensions.Http` 10.0.15.
 
 ## 3. Architecture overview
 
@@ -93,7 +97,7 @@ sequenceDiagram
         Loopback-->>App: Return code
         App->>Google: POST /token (authorization_code)
         Google-->>App: access_token + refresh_token
-        App->>App: Persist token to disk
+        App->>App: Persist token to credentials file
     end
     loop While nextPageToken present
         App->>YT: GET /youtube/v3/commentThreads
@@ -122,7 +126,7 @@ Details worth knowing:
 
 `Models/YouTubeModels.cs` holds the response DTOs — `CommentThreadListResponse`, `CommentThread`, `CommentThreadSnippet`, `Comment`, `CommentSnippet`, `CommentReplies`, `PageInfo`, plus `YouTubeErrorResponse`/`YouTubeApiException` for API errors. Properties are mapped with `[JsonPropertyName]` to the API's camelCase field names.
 
-`Auth/Models.cs` holds `GoogleOAuthCredentials`, `TokenResponse` (token endpoint), and `StoredToken` (disk cache).
+`Auth/Models.cs` holds `GoogleOAuthCredentials` (the credentials-file shape, including the cached token), `TokenResponse` (token endpoint), and `StoredToken` (the cached token, persisted in the credentials file).
 
 ## 8. Ordering
 
