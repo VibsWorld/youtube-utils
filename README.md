@@ -1,6 +1,6 @@
 # youtube_utils
 
-A .NET 8 console application that lists every comment on a YouTube video using the **YouTube Data API v3**. It authenticates with OAuth 2.0 (Desktop app) and fetches comments through native, typed `HttpClient` instances registered via `IHttpClientFactory`.
+A .NET 10 console application that lists every comment on a YouTube video using the **YouTube Data API v3**. It authenticates with OAuth 2.0 (Desktop app) and fetches comments through native, typed `HttpClient` instances registered via `IHttpClientFactory`.
 
 ## What it does
 
@@ -12,7 +12,7 @@ A .NET 8 console application that lists every comment on a YouTube video using t
 
 ## Prerequisites
 
-- **.NET 8 SDK** (or newer) — <https://dotnet.microsoft.com/download>
+- **.NET 10 SDK** (or newer) — <https://dotnet.microsoft.com/download>
 - A Google Cloud project with **YouTube Data API v3** enabled.
 - An OAuth **Desktop app** client credential JSON containing `installed.client_id` and `installed.client_secret`.
 - The OAuth consent screen in **Testing** status with your Google account added as a **Test user** — otherwise consent fails with `403 access_denied`.

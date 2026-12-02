@@ -13,7 +13,7 @@ This document describes the architecture and internals of the `youtube_utils` co
 
 | Concern | Choice |
 |---------|--------|
-| Runtime | .NET 8 (LTS) |
+| Runtime | .NET 10 (LTS) |
 | Host / DI | `Microsoft.Extensions.Hosting` (`Host.CreateApplicationBuilder`) |
 | HTTP | `Microsoft.Extensions.Http` (`AddHttpClient<T>`), `System.Net.Http.Json` |
 | JSON | `System.Text.Json` (in-box) |
