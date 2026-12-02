@@ -25,7 +25,7 @@ public sealed class App
 
     public async Task RunAsync()
     {
-        var videoId = ResolveVideoId(_options.Video);
+        var videoId = VideoIdParser.Resolve(_options.Video);
 
         // Acquire/refresh the token up front so the interactive browser consent
         // flow is not bounded by the Data API client's request timeout.
@@ -82,7 +82,7 @@ public sealed class App
             threads = threads.Take(_options.Limit).ToList();
         }
 
-        var comments = Flatten(threads);
+        var comments = CommentFlattener.Flatten(threads);
         Print(comments, videoId);
 
         if (!string.IsNullOrEmpty(_options.Output))
@@ -92,26 +92,6 @@ public sealed class App
             Console.WriteLine();
             Console.WriteLine($"Full JSON snapshot written to {_options.Output}");
         }
-    }
-
-    private static List<Comment> Flatten(List<CommentThread> threads)
-    {
-        var comments = new List<Comment>();
-
-        foreach (var thread in threads)
-        {
-            if (thread.Snippet?.TopLevelComment is { } topLevel)
-            {
-                comments.Add(topLevel);
-            }
-
-            if (thread.Replies?.Comments is { } replies)
-            {
-                comments.AddRange(replies);
-            }
-        }
-
-        return comments;
     }
 
     private static void Print(List<Comment> comments, string videoId)
@@ -139,62 +119,4 @@ public sealed class App
         }
     }
 
-    private static string ResolveVideoId(string input)
-    {
-        input = input.Trim();
-
-        if (Uri.TryCreate(input, UriKind.Absolute, out var uri))
-        {
-            if (uri.Host.EndsWith("youtu.be", StringComparison.OrdinalIgnoreCase))
-            {
-                return uri.AbsolutePath.Trim('/');
-            }
-
-            if (uri.Host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase))
-            {
-                var fromQuery = ParseQueryValue(uri.Query, "v");
-                if (fromQuery is not null)
-                {
-                    return fromQuery;
-                }
-
-                // YouTube Shorts use /shorts/<id>.
-                var segment = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
-                if (segment is { Length: 11 })
-                {
-                    return segment;
-                }
-            }
-        }
-
-        // Fall back to assuming a raw 11-character id.
-        if (input.Length == 11 && input.All(c => char.IsLetterOrDigit(c) || c is '-' or '_'))
-        {
-            return input;
-        }
-
-        return input;
-    }
-
-    private static string? ParseQueryValue(string query, string key)
-    {
-        var q = query.TrimStart('?');
-        foreach (var pair in q.Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var equals = pair.IndexOf('=');
-            if (equals < 0)
-            {
-                continue;
-            }
-
-            var k = Uri.UnescapeDataString(pair[..equals]);
-            var v = Uri.UnescapeDataString(pair[(equals + 1)..]);
-            if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase))
-            {
-                return v;
-            }
-        }
-
-        return null;
-    }
 }

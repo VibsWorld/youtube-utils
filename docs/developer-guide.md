@@ -6,7 +6,8 @@ Repository: <https://github.com/VibsWorld/youtube-utils>
 
 ## 1. Goals and scope
 
-- Read **all** comments (top-level threads + replies) for a single video.
+- **One-shot** (`--once`): read **all** comments (top-level threads + replies) for a single video.
+- **Watch** (default): poll the **newest `Polling.FetchCount`** comments on an interval and email on new comments.
 - Authenticate with **OAuth 2.0** using a Desktop ("installed") client — no API key required.
 - Use **native, typed `HttpClient`** instances registered through **`IHttpClientFactory`** (no hand-rolled `HttpClient`, no external REST SDK).
 - Cache the OAuth token so consent happens only once.
@@ -63,6 +64,16 @@ builder.Services.AddHttpClient<YouTubeDataClient>(c =>
 }).AddHttpMessageHandler<AccessTokenHandler>();
 ```
 
+In watch mode (the default) the composition root additionally binds three config sections from `appsettings.json` — `Polling`, `EmailSettings`, and `Notifications` — registers an `IEmailSender` (`SmtpEmailSender`), and adds `CommentPollingService` as a hosted service (`--once` runs the one-shot `App` instead):
+
+```csharp
+builder.Services.AddSingleton(builder.Configuration.GetSection("Polling").Get<PollingOptions>() ?? new());
+builder.Services.AddSingleton(builder.Configuration.GetSection("EmailSettings").Get<EmailSettings>() ?? new());
+builder.Services.AddSingleton(builder.Configuration.GetSection("Notifications").Get<NotificationOptions>() ?? new());
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+if (options.Watch) builder.Services.AddHostedService<CommentPollingService>();
+```
+
 ## 4. Typed `HttpClient` clients
 
 Two typed clients are injected by constructor — the idiomatic `IHttpClientFactory` pattern:
@@ -112,40 +123,59 @@ Details worth knowing:
 - **Request parameters.** `client_id`, `redirect_uri`, `response_type=code`, `scope=youtube.force-ssl`, `access_type=offline`, `prompt=consent`. `access_type=offline` + `prompt=consent` guarantee a refresh token.
 - **Token lifetime.** `TokenService` keeps the token in memory and refreshes it when it is within 30 seconds of expiry. `TokenStore` persists it to the credentials file's `token` section (preserving the existing `installed` section).
 
-## 6. Data retrieval and pagination
+## 6. Data retrieval and pagination (one-shot mode)
+
+When no video is supplied on the command line, `Program.cs` prompts the user to paste a URL or id at launch (an empty response falls back to the sample video).
+
+This is the `--once` path.
 
 `App.RunAsync()`:
 
-1. Resolves the video id (`ResolveVideoId`) from an id, `youtube.com/watch?v=`, `youtu.be/`, or Shorts URL.
+1. Resolves the video id (`VideoIdParser.Resolve`) from an id, `youtube.com/watch?v=`, `youtu.be/`, or Shorts URL.
 2. Ensures the token is present.
 3. Calls `YouTubeDataClient.ListCommentThreadsAsync` with `part=snippet,replies`, `textFormat=plainText`, `maxResults`, and the current `pageToken`.
 4. Accumulates threads and follows `nextPageToken` until it is null (or `--limit` is reached).
 5. Flattens each thread into its top-level comment followed by its replies, and prints them.
 
-## 7. Models
+## 7. Background watcher and email notifications (watch mode)
+
+`CommentPollingService` (a `BackgroundService`) drives the watch mode (the default). On startup it acquires the token once (so interactive consent isn't repeated per poll), then loops:
+
+1. Fetch the **newest `Polling.FetchCount`** comment threads (`order=time`, newest first) in a single API call, flattened with `CommentFlattener`.
+2. Diff the comment ids against an in-memory `HashSet` of known ids. New ids = new comments (or replies).
+3. The **first** poll only records the baseline and never emails; subsequent polls that find new comments print them and, if notifications are enabled, email a summary via `IEmailSender`.
+4. Sleep for `Polling.IntervalSeconds`, then repeat. Ctrl+C cancels via the host's `stoppingToken`.
+
+New-comment detection is id-based, so it does not flag edits or deletions — only genuinely new comments. The baseline is in-memory, so a restart re-baselines (see Extension points for a persistence idea). Each poll also prints the latest 5 comments (newest first) to the console, independent of whether anything new arrived.
+
+`SmtpEmailSender` wraps the in-box `System.Net.Mail.SmtpClient` (no extra package), reading host/port/credentials from `EmailSettings` and recipients from `Notifications`. The email is plain text; each new comment is listed with author, timestamp, text, and its `youtube.com/watch?v=…&lc=…` permalink, capped at `Notifications.MaxCommentsInEmail` (newest first; `0` = all).
+
+## 8. Models
 
 `Models/YouTubeModels.cs` holds the response DTOs — `CommentThreadListResponse`, `CommentThread`, `CommentThreadSnippet`, `Comment`, `CommentSnippet`, `CommentReplies`, `PageInfo`, plus `YouTubeErrorResponse`/`YouTubeApiException` for API errors. Properties are mapped with `[JsonPropertyName]` to the API's camelCase field names.
 
 `Auth/Models.cs` holds `GoogleOAuthCredentials` (the credentials-file shape, including the cached token), `TokenResponse` (token endpoint), and `StoredToken` (the cached token, persisted in the credentials file).
 
-## 8. Ordering
+## 9. Ordering
 
-The app does **not** re-sort results. It relies on the API's default `order=time`, which returns threads **newest-first** by the top-level comment's publish time. Replies are nested under their parent, so a flattened list is not a strict global time sort. There is no "oldest-first" server option (`order` accepts only `time` and `relevance`); a global/ascending sort would be client-side work.
+The one-shot listing (`--once`) does **not** re-sort results — it relies on the API's `order=time`, which returns threads **newest-first** by the top-level comment's publish time. Replies are nested under their parent, so a flattened list is not a strict global time sort. The watcher, by contrast, sorts client-side (by `PublishedAt` descending) for its "latest 5" console listing and the email body. There is no "oldest-first" server option (`order` accepts only `time` and `relevance`); a global/ascending sort is client-side work.
 
-## 9. Security notes
+## 10. Security notes
 
 - The OAuth **client secret is read at runtime** from the credentials JSON path — it is never hard-coded or committed.
 - The cached token lives in the credentials file (`~/.claude/.credentials.google.json` by default), alongside the client secret, and is intentionally kept outside the repository.
 - Tokens are never logged. The default `HttpClient` logging shown at `Information` level does not include the `Authorization` header.
 - If secrets ever need to be committed, follow the project's password policy (blank them, commit, restore locally).
+- The **SMTP password** lives in `appsettings.json`, which is git-ignored (commit `appsettings.example.json` instead); never commit the real value.
 
-## 10. Extension points
+## 11. Extension points
 
 - **API-key auth** — public comment reads also work with a plain API key (no OAuth). Add an alternative handler/client that appends `?key=…`, or switch the auth header, and the rest of the pipeline is unchanged.
 - **Other endpoints** — `YouTubeDataClient` can gain `videos.list`, `search.list`, etc., by adding methods and models, reusing the same bearer-token handler.
 - **Sorting** — add a client-side sort over the flattened comment list (e.g. ascending, or global chronological across top-level + replies).
+- **Persist the watcher baseline** — the known-comment-id set currently lives in memory; serialize it to a file (like the token) so a restart doesn't re-baseline and miss comments that arrived while stopped.
 
-## 11. Credentials file structure
+## 12. Credentials file structure
 
 The app reads both its OAuth client credentials and its cached token from a single JSON file — `~/.claude/.credentials.google.json` by default (override with `--credentials <path>`). It has two top-level sections:
 

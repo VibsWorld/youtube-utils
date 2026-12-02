@@ -25,6 +25,7 @@ public sealed class YouTubeDataClient
             $"videoId={Uri.EscapeDataString(videoId)}",
             $"maxResults={maxResults}",
             "textFormat=plainText",
+            "order=time",
         };
 
         if (!string.IsNullOrEmpty(pageToken))

@@ -1,12 +1,19 @@
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using YoutubeUtils;
 using YoutubeUtils.Auth;
 using YoutubeUtils.Clients;
 using YoutubeUtils.Options;
+using YoutubeUtils.Services;
 
 var options = AppOptions.Parse(args);
+
+if (!options.VideoProvided)
+{
+    options.Video = PromptForVideo();
+}
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -29,10 +36,48 @@ builder.Services.AddHttpClient<YouTubeDataClient>(c =>
     c.Timeout = TimeSpan.FromSeconds(60);
 }).AddHttpMessageHandler<AccessTokenHandler>();
 
+// Watcher configuration, bound from appsettings.json.
+builder.Services.AddSingleton(
+    builder.Configuration.GetSection("Polling").Get<PollingOptions>() ?? new PollingOptions());
+builder.Services.AddSingleton(
+    builder.Configuration.GetSection("EmailSettings").Get<EmailSettings>() ?? new EmailSettings());
+builder.Services.AddSingleton(
+    builder.Configuration.GetSection("Notifications").Get<NotificationOptions>() ?? new NotificationOptions());
+
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+
 builder.Services.AddSingleton<App>();
 
+if (options.Watch)
+{
+    builder.Services.AddHostedService<CommentPollingService>();
+}
+
 using var host = builder.Build();
-await host.Services.GetRequiredService<App>().RunAsync();
+
+if (options.Watch)
+{
+    await host.RunAsync();
+}
+else
+{
+    await host.Services.GetRequiredService<App>().RunAsync();
+}
+
+static string PromptForVideo()
+{
+    Console.WriteLine("Paste a YouTube video URL or id (press Enter to use the sample video):");
+    Console.Write("> ");
+
+    var input = Console.ReadLine()?.Trim();
+    if (string.IsNullOrWhiteSpace(input))
+    {
+        Console.WriteLine($"Using default video: {AppOptions.DefaultVideo}");
+        return AppOptions.DefaultVideo;
+    }
+
+    return input;
+}
 
 static GoogleOAuthCredentials LoadCredentials(string path)
 {

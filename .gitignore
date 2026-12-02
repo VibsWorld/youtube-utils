@@ -4,3 +4,6 @@ obj/
 *.user
 *.suo
 *.json.tokens
+
+# Local configuration with secrets (SMTP password). Commit appsettings.example.json instead.
+appsettings.json
