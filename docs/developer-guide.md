@@ -6,7 +6,8 @@ Repository: <https://github.com/VibsWorld/youtube-utils>
 
 ## 1. Goals and scope
 
-- Read **all** comments (top-level threads + replies) for a single video.
+- **One-shot** (`--once`): read **all** comments (top-level threads + replies) for a single video.
+- **Watch** (default): poll the **newest `Polling.FetchCount`** comments on an interval and email on new comments.
 - Authenticate with **OAuth 2.0** using a Desktop ("installed") client — no API key required.
 - Use **native, typed `HttpClient`** instances registered through **`IHttpClientFactory`** (no hand-rolled `HttpClient`, no external REST SDK).
 - Cache the OAuth token so consent happens only once.
@@ -63,7 +64,7 @@ builder.Services.AddHttpClient<YouTubeDataClient>(c =>
 }).AddHttpMessageHandler<AccessTokenHandler>();
 ```
 
-In watch mode (`--watch`) the composition root additionally binds three config sections from `appsettings.json` — `Polling`, `EmailSettings`, and `Notifications` — registers an `IEmailSender` (`SmtpEmailSender`), and adds `CommentPollingService` as a hosted service:
+In watch mode (the default) the composition root additionally binds three config sections from `appsettings.json` — `Polling`, `EmailSettings`, and `Notifications` — registers an `IEmailSender` (`SmtpEmailSender`), and adds `CommentPollingService` as a hosted service (`--once` runs the one-shot `App` instead):
 
 ```csharp
 builder.Services.AddSingleton(builder.Configuration.GetSection("Polling").Get<PollingOptions>() ?? new());
@@ -122,9 +123,11 @@ Details worth knowing:
 - **Request parameters.** `client_id`, `redirect_uri`, `response_type=code`, `scope=youtube.force-ssl`, `access_type=offline`, `prompt=consent`. `access_type=offline` + `prompt=consent` guarantee a refresh token.
 - **Token lifetime.** `TokenService` keeps the token in memory and refreshes it when it is within 30 seconds of expiry. `TokenStore` persists it to the credentials file's `token` section (preserving the existing `installed` section).
 
-## 6. Data retrieval and pagination
+## 6. Data retrieval and pagination (one-shot mode)
 
 When no video is supplied on the command line, `Program.cs` prompts the user to paste a URL or id at launch (an empty response falls back to the sample video).
+
+This is the `--once` path.
 
 `App.RunAsync()`:
 
@@ -136,16 +139,16 @@ When no video is supplied on the command line, `Program.cs` prompts the user to 
 
 ## 7. Background watcher and email notifications (watch mode)
 
-`CommentPollingService` (a `BackgroundService`) drives the `--watch` mode. On startup it acquires the token once (so interactive consent isn't repeated per poll), then loops:
+`CommentPollingService` (a `BackgroundService`) drives the watch mode (the default). On startup it acquires the token once (so interactive consent isn't repeated per poll), then loops:
 
-1. Fetch **all** comment threads for the video (paged via `YouTubeDataClient`), flattened with `CommentFlattener`.
+1. Fetch the **newest `Polling.FetchCount`** comment threads (`order=time`, newest first) in a single API call, flattened with `CommentFlattener`.
 2. Diff the comment ids against an in-memory `HashSet` of known ids. New ids = new comments (or replies).
 3. The **first** poll only records the baseline and never emails; subsequent polls that find new comments print them and, if notifications are enabled, email a summary via `IEmailSender`.
 4. Sleep for `Polling.IntervalSeconds`, then repeat. Ctrl+C cancels via the host's `stoppingToken`.
 
-New-comment detection is id-based, so it does not flag edits or deletions — only genuinely new comments. The baseline is in-memory, so a restart re-baselines (see Extension points for a persistence idea).
+New-comment detection is id-based, so it does not flag edits or deletions — only genuinely new comments. The baseline is in-memory, so a restart re-baselines (see Extension points for a persistence idea). Each poll also prints the latest 5 comments (newest first) to the console, independent of whether anything new arrived.
 
-`SmtpEmailSender` wraps the in-box `System.Net.Mail.SmtpClient` (no extra package), reading host/port/credentials from `EmailSettings` and recipients from `Notifications`. The email is plain text; each new comment is listed with author, timestamp, text, and its `youtube.com/watch?v=…&lc=…` permalink.
+`SmtpEmailSender` wraps the in-box `System.Net.Mail.SmtpClient` (no extra package), reading host/port/credentials from `EmailSettings` and recipients from `Notifications`. The email is plain text; each new comment is listed with author, timestamp, text, and its `youtube.com/watch?v=…&lc=…` permalink, capped at `Notifications.MaxCommentsInEmail` (newest first; `0` = all).
 
 ## 8. Models
 
@@ -155,7 +158,7 @@ New-comment detection is id-based, so it does not flag edits or deletions — on
 
 ## 9. Ordering
 
-The app does **not** re-sort results. It relies on the API's default `order=time`, which returns threads **newest-first** by the top-level comment's publish time. Replies are nested under their parent, so a flattened list is not a strict global time sort. There is no "oldest-first" server option (`order` accepts only `time` and `relevance`); a global/ascending sort would be client-side work.
+The one-shot listing (`--once`) does **not** re-sort results — it relies on the API's `order=time`, which returns threads **newest-first** by the top-level comment's publish time. Replies are nested under their parent, so a flattened list is not a strict global time sort. The watcher, by contrast, sorts client-side (by `PublishedAt` descending) for its "latest 5" console listing and the email body. There is no "oldest-first" server option (`order` accepts only `time` and `relevance`); a global/ascending sort is client-side work.
 
 ## 10. Security notes
 

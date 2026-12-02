@@ -8,6 +8,12 @@ public sealed class PollingOptions
 {
     /// <summary>Seconds to wait between polls.</summary>
     public int IntervalSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// Number of newest comment threads (order=time, newest first) to check per
+    /// poll. YouTube caps a single page at 100.
+    /// </summary>
+    public int FetchCount { get; set; } = 50;
 }
 
 /// <summary>
@@ -33,4 +39,10 @@ public sealed class NotificationOptions
 {
     public bool Enabled { get; set; } = true;
     public List<string> Recipients { get; set; } = new();
+
+    /// <summary>
+    /// Maximum number of comments to include in a notification email body,
+    /// newest first. 0 means unlimited.
+    /// </summary>
+    public int MaxCommentsInEmail { get; set; } = 10;
 }

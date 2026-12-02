@@ -32,8 +32,8 @@ public sealed class AppOptions
     /// <summary>Optional path to write the full JSON snapshot of the comment threads.</summary>
     public string? Output { get; set; }
 
-    /// <summary>When true, run the background watcher instead of a one-shot listing.</summary>
-    public bool Watch { get; set; }
+    /// <summary>When true, run the background watcher instead of a one-shot listing. Defaults to true.</summary>
+    public bool Watch { get; set; } = true;
 
     public static AppOptions Parse(string[] args)
     {
@@ -69,6 +69,9 @@ public sealed class AppOptions
                 case "--watch" or "-w":
                     options.Watch = true;
                     break;
+                case "--once":
+                    options.Watch = false;
+                    break;
                 case "--help" or "-h":
                     PrintUsage();
                     Environment.Exit(0);
@@ -101,7 +104,8 @@ public sealed class AppOptions
               --output, -o <path>       Write the full comment-thread JSON snapshot to this file
               --limit <n>               Stop after n comment threads (0 = all pages)
               --max-results <n>         Results per page, 1..100 (default: 100)
-              --watch, -w               Poll for new comments and email on change
+              --watch, -w               Poll for new comments and email on change (default)
+              --once                    List all comments once, then exit
               --help, -h                Show this help
             """);
     }

@@ -23,6 +23,8 @@ public sealed class CommentPollingService : BackgroundService
 
     private readonly HashSet<string> _knownCommentIds = new(StringComparer.Ordinal);
 
+    private const int LatestCommentCount = 5;
+
     public CommentPollingService(
         YouTubeDataClient youtube,
         ITokenProvider tokenProvider,
@@ -41,6 +43,8 @@ public sealed class CommentPollingService : BackgroundService
         _emailSettings = emailSettings;
     }
 
+    private int FetchCount => Math.Clamp(_polling.FetchCount, 1, 100);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var videoId = VideoIdParser.Resolve(_options.Video);
@@ -50,7 +54,7 @@ public sealed class CommentPollingService : BackgroundService
 
         var interval = TimeSpan.FromSeconds(Math.Max(1, _polling.IntervalSeconds));
 
-        Console.WriteLine($"Watching video {videoId} for new comments every {interval.TotalSeconds:0} second(s).");
+        Console.WriteLine($"Watching video {videoId} — checking the newest {FetchCount} comment(s) every {interval.TotalSeconds:0} second(s).");
         Console.WriteLine("Press Ctrl+C to stop.");
         Console.WriteLine();
 
@@ -91,7 +95,7 @@ public sealed class CommentPollingService : BackgroundService
 
     private async Task<List<Comment>> PollAsync(string videoId, bool firstPoll, CancellationToken ct)
     {
-        var comments = await FetchAllCommentsAsync(videoId, ct);
+        var comments = await FetchLatestCommentsAsync(videoId, ct);
 
         var newComments = new List<Comment>();
         foreach (var comment in comments)
@@ -110,31 +114,20 @@ public sealed class CommentPollingService : BackgroundService
         if (firstPoll)
         {
             Console.WriteLine($"Baseline established: tracking {_knownCommentIds.Count} existing comment(s).");
+            PrintLatest(comments);
             return new();
         }
 
         Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Polled: {comments.Count} comment(s) total; {newComments.Count} new.");
+        PrintLatest(comments);
         return newComments;
     }
 
-    private async Task<List<Comment>> FetchAllCommentsAsync(string videoId, CancellationToken ct)
+    private async Task<List<Comment>> FetchLatestCommentsAsync(string videoId, CancellationToken ct)
     {
-        var threads = new List<CommentThread>();
-        string? pageToken = null;
-
-        do
-        {
-            var response = await _youtube.ListCommentThreadsAsync(videoId, pageToken, _options.MaxResults, ct);
-            if (response.Items is { Count: > 0 })
-            {
-                threads.AddRange(response.Items);
-            }
-
-            pageToken = response.NextPageToken;
-        }
-        while (!string.IsNullOrEmpty(pageToken));
-
-        return CommentFlattener.Flatten(threads);
+        // Only the newest FetchCount threads (order=time → newest first), not the full history.
+        var response = await _youtube.ListCommentThreadsAsync(videoId, pageToken: null, FetchCount, ct);
+        return CommentFlattener.Flatten(response.Items);
     }
 
     private void Print(List<Comment> newComments)
@@ -155,6 +148,43 @@ public sealed class CommentPollingService : BackgroundService
         }
 
         Console.WriteLine();
+    }
+
+    private static void PrintLatest(List<Comment> comments)
+    {
+        var latest = comments
+            .Where(c => c.Snippet is not null)
+            .OrderByDescending(PublishedAt)
+            .Take(LatestCommentCount)
+            .ToList();
+
+        if (latest.Count == 0)
+        {
+            return;
+        }
+
+        Console.WriteLine($"Latest {latest.Count} comment(s) (newest first):");
+
+        var index = 0;
+        foreach (var comment in latest)
+        {
+            var snippet = comment.Snippet!;
+            index++;
+            var indent = string.IsNullOrEmpty(snippet.ParentId) ? string.Empty : "    ↳ (reply) ";
+            var text = snippet.TextDisplay.Replace("\n", "\n        ", StringComparison.Ordinal);
+
+            Console.WriteLine($"  {index}. {indent}[{snippet.AuthorDisplayName}] {snippet.PublishedAt}");
+            Console.WriteLine($"        {text}");
+        }
+
+        Console.WriteLine();
+    }
+
+    private static DateTimeOffset PublishedAt(Comment comment)
+    {
+        return comment.Snippet?.PublishedAt is { } value && DateTimeOffset.TryParse(value, out var parsed)
+            ? parsed
+            : DateTimeOffset.MinValue;
     }
 
     private async Task NotifyAsync(List<Comment> newComments, string videoId, CancellationToken ct)
@@ -178,7 +208,7 @@ public sealed class CommentPollingService : BackgroundService
         }
 
         var subject = BuildSubject(newComments, videoId);
-        var body = BuildBody(newComments, videoId);
+        var body = BuildBody(newComments, videoId, _notifications.MaxCommentsInEmail);
 
         await _email.SendAsync(subject, body, ct);
         Console.WriteLine($"  Email sent to {string.Join(", ", _notifications.Recipients)}.");
@@ -190,8 +220,13 @@ public sealed class CommentPollingService : BackgroundService
         return $"[youtube_utils] {newComments.Count} new {noun} on video {videoId}";
     }
 
-    private static string BuildBody(List<Comment> newComments, string videoId)
+    private static string BuildBody(List<Comment> newComments, string videoId, int maxComments)
     {
+        var ordered = newComments.OrderByDescending(PublishedAt).ToList();
+        var limit = maxComments <= 0 ? ordered.Count : Math.Min(maxComments, ordered.Count);
+        var included = ordered.Take(limit).ToList();
+        var truncated = ordered.Count > limit;
+
         var lines = new List<string>
         {
             $"New comment(s) on https://www.youtube.com/watch?v={videoId}",
@@ -199,7 +234,7 @@ public sealed class CommentPollingService : BackgroundService
         };
 
         var index = 0;
-        foreach (var comment in newComments)
+        foreach (var comment in included)
         {
             var snippet = comment.Snippet;
             if (snippet is null)
@@ -216,6 +251,11 @@ public sealed class CommentPollingService : BackgroundService
             lines.Add($"   {snippet.TextDisplay}");
             lines.Add($"   https://www.youtube.com/watch?v={videoId}&lc={comment.Id}");
             lines.Add(string.Empty);
+        }
+
+        if (truncated)
+        {
+            lines.Add($"… and {ordered.Count - limit} more new comment(s).");
         }
 
         return string.Join(Environment.NewLine, lines);
