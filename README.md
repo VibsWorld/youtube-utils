@@ -11,6 +11,7 @@ A .NET 10 console application that lists every comment on a YouTube video using 
 3. Pages through `commentThreads.list` (`part=snippet,replies`, plain text).
 4. Prints top-level comments and their replies, newest-first.
 5. Optionally writes the full JSON snapshot to disk.
+6. In watch mode, polls the video for new comments and emails a notification.
 
 ## Prerequisites
 
@@ -57,17 +58,18 @@ Keep this file out of version control — both sections contain secrets.
 dotnet run
 ```
 
-The first run opens your browser for consent. Approve it and the token is cached in the credentials file itself, under a `token` section; later runs skip the browser.
+On launch the app asks you to paste a YouTube video URL or id (press Enter to use the sample video). Pass `--video <id|url>` to skip the prompt. The first run then opens your browser for consent. Approve it and the token is cached in the credentials file itself, under a `token` section; later runs skip the browser.
 
 ### Parameters
 
 | Parameter | Alias | Default | Description |
 |-----------|-------|---------|-------------|
-| `--video <id\|url>` | `-v` | `fY1cXdAry60` | Video id, or a `youtube.com/watch?v=`, `youtu.be/`, or Shorts URL. |
+| `--video <id\|url>` | `-v` | prompted | Video id, or a `youtube.com/watch?v=`, `youtu.be/`, or Shorts URL. Prompted on launch if omitted (Enter → sample). |
 | `--credentials <path>` | — | `~/.claude/.credentials.google.json` | Path to the OAuth client credentials JSON. |
 | `--output <path>` | `-o` | _(none)_ | Write the full comment-thread JSON snapshot to this file. |
 | `--limit <n>` | — | `0` (all) | Stop after `n` comment threads. |
 | `--max-results <n>` | — | `100` | Results per page (YouTube max is 100). |
+| `--watch` | `-w` | — | Poll for new comments and email on change. |
 | `--help` | `-h` | — | Print usage. |
 
 A bare (non-flag) argument is also treated as the video id/URL.
@@ -84,6 +86,42 @@ dotnet run -- --credentials "D:\secrets\google.json"
 ```
 
 > `--` separates `dotnet run`'s own options from the application's arguments.
+
+## Watch mode (background polling)
+
+Pass `--watch` to run a long-lived poller instead of a one-shot listing:
+
+```bash
+dotnet run -- --watch
+dotnet run -- --watch --video fY1cXdAry60
+```
+
+It polls the video every `Polling.IntervalSeconds` seconds (from `appsettings.json`), keeps a baseline of known comment ids in memory, and sends an email whenever a new comment or reply appears. The first poll only records the baseline — it does **not** email about pre-existing comments. Stop the watcher with Ctrl+C.
+
+Configuration (`appsettings.json`):
+
+```json
+{
+  "Polling": {
+    "IntervalSeconds": 60
+  },
+  "EmailSettings": {
+    "FromEmail": "you@gmail.com",
+    "FromName": "Your Name",
+    "SmtpHost": "smtp.gmail.com",
+    "SmtpPort": 587,
+    "SmtpUsername": "you@gmail.com",
+    "SmtpPassword": "your-gmail-app-password",
+    "EnableSsl": true
+  },
+  "Notifications": {
+    "Enabled": true,
+    "Recipients": [ "recipient@example.com" ]
+  }
+}
+```
+
+`appsettings.json` holds the SMTP password, so it is **git-ignored**. Copy `appsettings.example.json` to `appsettings.json` and fill in real values.
 
 ## Development
 
@@ -115,14 +153,18 @@ There is no automated test suite yet.
 ```
 youtube_utils/
 ├── Program.cs                  # composition root (DI + IHttpClientFactory)
-├── App.cs                      # orchestration, paging, output
+├── App.cs                      # one-shot orchestration, paging, output
+├── appsettings.json            # polling + email config (git-ignored; see example)
+├── appsettings.example.json    # config template
 ├── Clients/                    # typed HttpClients
 │   ├── OAuthClient.cs
 │   ├── YouTubeDataClient.cs
 │   └── AccessTokenHandler.cs
 ├── Auth/                       # OAuth flow + token cache
 ├── Models/                     # YouTube Data API response models
-├── Options/                    # command-line options
+├── Options/                    # command-line options + config POCOs
+├── Services/                   # background watcher + SMTP email sender
+├── Utilities/                  # shared helpers (video id parsing)
 └── docs/developer-guide.md     # developer documentation
 ```
 

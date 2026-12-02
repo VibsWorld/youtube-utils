@@ -5,8 +5,14 @@ namespace YoutubeUtils.Options;
 /// </summary>
 public sealed class AppOptions
 {
+    /// <summary>The video used when the user provides no input on launch.</summary>
+    public const string DefaultVideo = "fY1cXdAry60";
+
     /// <summary>YouTube video id, or a watch/shorts URL. Defaults to the sample video.</summary>
-    public string Video { get; set; } = "fY1cXdAry60";
+    public string Video { get; set; } = DefaultVideo;
+
+    /// <summary>True when the video was supplied on the command line (suppresses the launch prompt).</summary>
+    public bool VideoProvided { get; set; }
 
     /// <summary>Path to the Google OAuth client credentials JSON file.</summary>
     public string CredentialsPath { get; set; } = Path.Combine(
@@ -26,6 +32,9 @@ public sealed class AppOptions
     /// <summary>Optional path to write the full JSON snapshot of the comment threads.</summary>
     public string? Output { get; set; }
 
+    /// <summary>When true, run the background watcher instead of a one-shot listing.</summary>
+    public bool Watch { get; set; }
+
     public static AppOptions Parse(string[] args)
     {
         var options = new AppOptions();
@@ -43,6 +52,7 @@ public sealed class AppOptions
             {
                 case "--video" or "-v":
                     options.Video = Next();
+                    options.VideoProvided = true;
                     break;
                 case "--credentials":
                     options.CredentialsPath = Next();
@@ -56,6 +66,9 @@ public sealed class AppOptions
                 case "--max-results":
                     options.MaxResults = int.Parse(Next());
                     break;
+                case "--watch" or "-w":
+                    options.Watch = true;
+                    break;
                 case "--help" or "-h":
                     PrintUsage();
                     Environment.Exit(0);
@@ -65,6 +78,7 @@ public sealed class AppOptions
                     if (!arg.StartsWith('-'))
                     {
                         options.Video = arg;
+                        options.VideoProvided = true;
                     }
                     break;
             }
@@ -82,11 +96,12 @@ public sealed class AppOptions
               youtube_utils [options]
 
             Options:
-              --video, -v <id|url>      Video id or watch/shorts URL (default: fY1cXdAry60)
+              --video, -v <id|url>      Video id or watch/shorts URL (prompted if omitted)
               --credentials <path>      Google OAuth client credentials JSON (default: ~/.claude/.credentials.google.json)
               --output, -o <path>       Write the full comment-thread JSON snapshot to this file
               --limit <n>               Stop after n comment threads (0 = all pages)
               --max-results <n>         Results per page, 1..100 (default: 100)
+              --watch, -w               Poll for new comments and email on change
               --help, -h                Show this help
             """);
     }
