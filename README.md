@@ -162,8 +162,8 @@ Stop the watcher with Ctrl+C.
 
 The YouTube Data API v3 has **no field** that marks a video as members-only. Two consequences worth knowing:
 
-- **Members-only videos are not returned** in a channel's uploads `playlistItems.list` unless the authenticated Google account is a channel member — so the watcher can only see videos that account is allowed to see.
-- For videos it *can* see, the API hides `statistics.viewCount` on members-only videos while public videos return it. When `ChannelWatch.IncludeMembershipCheck` is `true` (the default), each new upload is labelled **"public"** or **"members-only (likely — view count hidden)"** in the console and email. This is a heuristic, not an authoritative flag (e.g. some live/premiere videos can also hide the count).
+- **Members-only videos are never returned** in a channel's uploads `playlistItems.list` — nor in `search.list` — **even when the authenticated Google account is a channel member.** The Data API withholds them from those enumeration endpoints for everyone, so the watcher cannot auto-discover members-only uploads. A member account can still read one by its **explicit video id** (both `videos.list` and `commentThreads.list` work), e.g. `dotnet run -- --channel @niftyguru4525 --video 4OSvyY4Mbbw`.
+- For videos the API **does** return (i.e. those in the uploads playlist), a hidden `statistics.viewCount` is the API's signature of restricted visibility. When `ChannelWatch.IncludeMembershipCheck` is `true` (the default), each new upload is labelled **"public"** or **"members-only (likely — view count hidden)"** in the console and email. This is a heuristic, not an authoritative flag — and because genuinely members-only videos never appear in the playlist, it in practice flags live/premiere or otherwise view-count-hidden videos rather than true members-only content.
 
 ## Development
 
