@@ -8,11 +8,14 @@ public sealed class AppOptions
     /// <summary>The video used when the user provides no input on launch.</summary>
     public const string DefaultVideo = "fY1cXdAry60";
 
-    /// <summary>YouTube video id, or a watch/shorts URL. Defaults to the sample video.</summary>
-    public string Video { get; set; } = DefaultVideo;
+    /// <summary>Seed video id(s) to watch for comments. Repeat --video to seed more.</summary>
+    public List<string> Videos { get; set; } = new();
 
-    /// <summary>True when the video was supplied on the command line (suppresses the launch prompt).</summary>
-    public bool VideoProvided { get; set; }
+    /// <summary>Single video id for one-shot mode — the first of <see cref="Videos"/>, or the sample.</summary>
+    public string Video => Videos.Count > 0 ? Videos[0] : DefaultVideo;
+
+    /// <summary>True when at least one --video was supplied (suppresses the launch prompt).</summary>
+    public bool VideoProvided => Videos.Count > 0;
 
     /// <summary>YouTube channel id/handle to watch for new uploads (watch mode).</summary>
     public string ChannelId { get; set; } = "";
@@ -57,8 +60,7 @@ public sealed class AppOptions
             switch (arg)
             {
                 case "--video" or "-v":
-                    options.Video = Next();
-                    options.VideoProvided = true;
+                    options.Videos.Add(Next());
                     break;
                 case "--channel":
                     options.ChannelId = Next();
@@ -90,8 +92,7 @@ public sealed class AppOptions
                     // A bare argument (not a flag) is treated as the video id/URL.
                     if (!arg.StartsWith('-'))
                     {
-                        options.Video = arg;
-                        options.VideoProvided = true;
+                        options.Videos.Add(arg);
                     }
                     break;
             }
@@ -109,7 +110,7 @@ public sealed class AppOptions
               youtube_utils [options]
 
             Options:
-              --video, -v <id|url>      Video id or watch/shorts URL (prompted if omitted)
+              --video, -v <id|url>      Video id or watch/shorts URL to watch for comments (repeatable; prompted if omitted, unless channel watch is on)
               --channel <id|handle>     Channel id (UC…) or @handle to watch for new uploads
               --credentials <path>      Google OAuth client credentials JSON (default: ~/.claude/.credentials.google.json)
               --output, -o <path>       Write the full comment-thread JSON snapshot to this file

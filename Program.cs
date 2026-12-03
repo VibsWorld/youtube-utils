@@ -10,12 +10,34 @@ using YoutubeUtils.Services;
 
 var options = AppOptions.Parse(args);
 
-if (!options.VideoProvided)
+var builder = Host.CreateApplicationBuilder(args);
+
+// Channel-watch settings must be known before the video prompt: with channel watch
+// enabled and no --video, the user is prompted for a video but can press Enter to
+// run channel-only (watch new uploads and their comments, without a seed video).
+var channelWatch =
+    builder.Configuration.GetSection("ChannelWatch").Get<ChannelWatchOptions>() ?? new ChannelWatchOptions();
+if (options.ChannelProvided)
 {
-    options.Video = PromptForVideo();
+    channelWatch.Enabled = true;
+    channelWatch.ChannelId = options.ChannelId;
 }
 
-var builder = Host.CreateApplicationBuilder(args);
+if (options.Videos.Count == 0)
+{
+    var input = PromptForVideo(options.Watch && channelWatch.Enabled);
+    if (!string.IsNullOrWhiteSpace(input))
+    {
+        options.Videos.Add(input);
+    }
+}
+
+// Seed the comment watcher with the video(s) supplied on the command line / prompt.
+var watchedVideos = new WatchedVideoRegistry();
+foreach (var value in options.Videos)
+{
+    watchedVideos.AddRange(new[] { new WatchedVideo { VideoId = VideoIdParser.Resolve(value) } });
+}
 
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton(LoadCredentials(options.CredentialsPath));
@@ -43,15 +65,8 @@ builder.Services.AddSingleton(
     builder.Configuration.GetSection("EmailSettings").Get<EmailSettings>() ?? new EmailSettings());
 builder.Services.AddSingleton(
     builder.Configuration.GetSection("Notifications").Get<NotificationOptions>() ?? new NotificationOptions());
-
-var channelWatch =
-    builder.Configuration.GetSection("ChannelWatch").Get<ChannelWatchOptions>() ?? new ChannelWatchOptions();
-if (options.ChannelProvided)
-{
-    channelWatch.Enabled = true;
-    channelWatch.ChannelId = options.ChannelId;
-}
 builder.Services.AddSingleton(channelWatch);
+builder.Services.AddSingleton(watchedVideos);
 
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
@@ -90,14 +105,21 @@ else
     await host.Services.GetRequiredService<App>().RunAsync();
 }
 
-static string PromptForVideo()
+static string PromptForVideo(bool channelOnly)
 {
-    Console.WriteLine("Paste a YouTube video URL or id (press Enter to use the sample video):");
+    var fallbackHint = channelOnly ? "press Enter to watch the channel only" : "press Enter to use the sample video";
+    Console.WriteLine($"Paste a YouTube video URL or id ({fallbackHint}):");
     Console.Write("> ");
 
     var input = Console.ReadLine()?.Trim();
     if (string.IsNullOrWhiteSpace(input))
     {
+        if (channelOnly)
+        {
+            Console.WriteLine("No video id provided — watching the channel only (new uploads and their comments).");
+            return string.Empty;
+        }
+
         Console.WriteLine($"Using default video: {AppOptions.DefaultVideo}");
         return AppOptions.DefaultVideo;
     }

@@ -8,8 +8,8 @@ A .NET 10 console application for the **YouTube Data API v3**. By default it wat
 
 1. Resolves a video id from a raw id or a watch/shorts URL (prompted on launch if not passed).
 2. Authenticates to Google (one-time browser consent, cached afterwards).
-3. **Watch mode (default):** checks the newest `FetchCount` comments every `IntervalSeconds` and emails you when a new comment or reply appears.
-4. **Channel watch (optional):** when enabled, checks a channel's newest uploads every `IntervalSeconds` and emails you when a new video appears.
+3. **Watch mode (default):** checks the newest `FetchCount` comments on every watched video every `IntervalSeconds` and emails you when a new comment or reply appears.
+4. **Channel watch (optional):** when enabled, checks a channel's newest uploads every `IntervalSeconds`, emails you when a new video appears, and starts watching the comments on those new videos.
 5. **One-shot mode (`--once`):** pages through `commentThreads.list` and prints every comment and reply, newest-first, optionally writing the full JSON snapshot to disk.
 
 ## Prerequisites
@@ -58,13 +58,13 @@ dotnet run                # watch mode (default)
 dotnet run -- --once      # one-shot listing of all comments
 ```
 
-On launch the app asks you to paste a YouTube video URL or id (press Enter to use the sample video). Pass `--video <id|url>` to skip the prompt. The first run then opens your browser for consent. Approve it and the token is cached in the credentials file itself, under a `token` section; later runs skip the browser.
+On launch the app asks you to paste a YouTube video URL or id — press Enter to use the sample video, or, when channel watch is on, press Enter to run channel-only (no seed video). Pass `--video <id|url>` to skip the prompt. The first run then opens your browser for consent. Approve it and the token is cached in the credentials file itself, under a `token` section; later runs skip the browser.
 
 ### Parameters
 
 | Parameter | Alias | Default | Description |
 |-----------|-------|---------|-------------|
-| `--video <id\|url>` | `-v` | prompted | Video id, or a `youtube.com/watch?v=`, `youtu.be/`, or Shorts URL. Prompted on launch if omitted (Enter → sample). |
+| `--video <id\|url>` | `-v` | prompted | Video id, or a `youtube.com/watch?v=`, `youtu.be/`, or Shorts URL. Repeatable. Prompted on launch if omitted (Enter → sample video, or channel-only when channel watch is on). |
 | `--channel <id\|handle>` | — | _(none)_ | Channel id (`UC…`) or `@handle` to watch for new uploads. Passing it enables channel watch. |
 | `--credentials <path>` | — | `~/.claude/.credentials.google.json` | Path to the OAuth client credentials JSON. |
 | `--output <path>` | `-o` | _(none)_ | Write the full comment-thread JSON snapshot to this file. |
@@ -83,6 +83,10 @@ A bare (non-flag) argument is also treated as the video id/URL.
 dotnet run
 dotnet run -- --video fY1cXdAry60
 dotnet run -- --video "https://youtu.be/fY1cXdAry60"
+dotnet run -- --video fY1cXdAry60 --video dQw4w9WgXcQ   # watch several videos
+
+# Watch a channel's new uploads and their comments (press Enter at the prompt for channel-only)
+dotnet run -- --channel @niftyguru4525
 
 # One-shot: list all comments, then exit
 dotnet run -- --once
@@ -105,7 +109,9 @@ dotnet run -- --once                    # list all comments once, then exit
 dotnet run -- --video fY1cXdAry60       # watch a specific video
 ```
 
-It checks the **newest `Polling.FetchCount`** comments (`order=time`, newest-first) every `Polling.IntervalSeconds` seconds, keeps a baseline of known comment ids in memory, and sends an email whenever a new comment or reply appears — the body carries the newest `Notifications.MaxCommentsInEmail` comments (`0` = all). Each poll also prints the latest 5 comments (newest first) to the console. The first poll only records the baseline — it does **not** email about pre-existing comments. Stop the watcher with Ctrl+C.
+It checks the **newest `Polling.FetchCount`** comments (`order=time`, newest-first) on **every watched video** every `Polling.IntervalSeconds` seconds, keeps a baseline of known comment ids in memory, and sends an email whenever a new comment or reply appears — the body groups comments by video and carries the newest `Notifications.MaxCommentsInEmail` comments (`0` = all). Each poll also prints the latest 5 comments (newest first) across all watched videos. Each video's first successful poll only records the baseline — it does **not** email about pre-existing comments. Stop the watcher with Ctrl+C.
+
+The video id is optional when channel watch is enabled: with no `--video`, the app still prompts for a video id — press Enter to run **channel-only** (no seed video), or paste an id to also watch that video. Either way it watches the channel for new uploads and automatically starts watching the comments on each new upload. The list of watched video ids grows as the channel uploads new videos.
 
 Configuration (`appsettings.json`):
 
@@ -148,6 +154,7 @@ Set `ChannelWatch.Enabled` to `true` and `ChannelWatch.ChannelId` to a channel i
 1. Resolves the channel's uploads playlist (`channels.list` → `contentDetails.relatedPlaylists.uploads`).
 2. Every `Polling.IntervalSeconds`, reads the newest `ChannelWatch.FetchCount` uploads (`playlistItems.list`, `order=date` → newest first).
 3. Emails a summary of new videos (capped at `ChannelWatch.MaxVideosInEmail`, `0` = all) and prints the latest 5 uploads each poll. The first poll only records a baseline and never emails.
+4. Adds each new video to the comment watcher's set of watched videos, so its comments are polled and emailed about too.
 
 Stop the watcher with Ctrl+C.
 
@@ -155,8 +162,8 @@ Stop the watcher with Ctrl+C.
 
 The YouTube Data API v3 has **no field** that marks a video as members-only. Two consequences worth knowing:
 
-- **Members-only videos are not returned** in a channel's uploads `playlistItems.list` unless the authenticated Google account is a channel member — so the watcher can only see videos that account is allowed to see.
-- For videos it *can* see, the API hides `statistics.viewCount` on members-only videos while public videos return it. When `ChannelWatch.IncludeMembershipCheck` is `true` (the default), each new upload is labelled **"public"** or **"members-only (likely — view count hidden)"** in the console and email. This is a heuristic, not an authoritative flag (e.g. some live/premiere videos can also hide the count).
+- **Members-only videos are never returned** in a channel's uploads `playlistItems.list` — nor in `search.list` — **even when the authenticated Google account is a channel member.** The Data API withholds them from those enumeration endpoints for everyone, so the watcher cannot auto-discover members-only uploads. A member account can still read one by its **explicit video id** (both `videos.list` and `commentThreads.list` work), e.g. `dotnet run -- --channel @niftyguru4525 --video 4OSvyY4Mbbw`.
+- For videos the API **does** return (i.e. those in the uploads playlist), a hidden `statistics.viewCount` is the API's signature of restricted visibility. When `ChannelWatch.IncludeMembershipCheck` is `true` (the default), each new upload is labelled **"public"** or **"members-only (likely — view count hidden)"** in the console and email. This is a heuristic, not an authoritative flag — and because genuinely members-only videos never appear in the playlist, it in practice flags live/premiere or otherwise view-count-hidden videos rather than true members-only content.
 
 ## Development
 
