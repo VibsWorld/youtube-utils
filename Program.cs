@@ -13,7 +13,8 @@ var options = AppOptions.Parse(args);
 var builder = Host.CreateApplicationBuilder(args);
 
 // Channel-watch settings must be known before the video prompt: with channel watch
-// enabled and no --video, the app runs "channel-only" and skips the video prompt.
+// enabled and no --video, the user is prompted for a video but can press Enter to
+// run channel-only (watch new uploads and their comments, without a seed video).
 var channelWatch =
     builder.Configuration.GetSection("ChannelWatch").Get<ChannelWatchOptions>() ?? new ChannelWatchOptions();
 if (options.ChannelProvided)
@@ -22,11 +23,13 @@ if (options.ChannelProvided)
     channelWatch.ChannelId = options.ChannelId;
 }
 
-var channelOnly = options.Watch && channelWatch.Enabled && options.Videos.Count == 0;
-
-if (options.Videos.Count == 0 && !channelOnly)
+if (options.Videos.Count == 0)
 {
-    options.Videos.Add(PromptForVideo());
+    var input = PromptForVideo(options.Watch && channelWatch.Enabled);
+    if (!string.IsNullOrWhiteSpace(input))
+    {
+        options.Videos.Add(input);
+    }
 }
 
 // Seed the comment watcher with the video(s) supplied on the command line / prompt.
@@ -102,14 +105,21 @@ else
     await host.Services.GetRequiredService<App>().RunAsync();
 }
 
-static string PromptForVideo()
+static string PromptForVideo(bool channelOnly)
 {
-    Console.WriteLine("Paste a YouTube video URL or id (press Enter to use the sample video):");
+    var fallbackHint = channelOnly ? "press Enter to watch the channel only" : "press Enter to use the sample video";
+    Console.WriteLine($"Paste a YouTube video URL or id ({fallbackHint}):");
     Console.Write("> ");
 
     var input = Console.ReadLine()?.Trim();
     if (string.IsNullOrWhiteSpace(input))
     {
+        if (channelOnly)
+        {
+            Console.WriteLine("No video id provided — watching the channel only (new uploads and their comments).");
+            return string.Empty;
+        }
+
         Console.WriteLine($"Using default video: {AppOptions.DefaultVideo}");
         return AppOptions.DefaultVideo;
     }

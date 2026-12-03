@@ -58,13 +58,13 @@ dotnet run                # watch mode (default)
 dotnet run -- --once      # one-shot listing of all comments
 ```
 
-On launch the app asks you to paste a YouTube video URL or id (press Enter to use the sample video). Pass `--video <id|url>` to skip the prompt. The first run then opens your browser for consent. Approve it and the token is cached in the credentials file itself, under a `token` section; later runs skip the browser.
+On launch the app asks you to paste a YouTube video URL or id — press Enter to use the sample video, or, when channel watch is on, press Enter to run channel-only (no seed video). Pass `--video <id|url>` to skip the prompt. The first run then opens your browser for consent. Approve it and the token is cached in the credentials file itself, under a `token` section; later runs skip the browser.
 
 ### Parameters
 
 | Parameter | Alias | Default | Description |
 |-----------|-------|---------|-------------|
-| `--video <id\|url>` | `-v` | prompted | Video id, or a `youtube.com/watch?v=`, `youtu.be/`, or Shorts URL. Repeatable. Prompted on launch if omitted and channel watch is off (Enter → sample). |
+| `--video <id\|url>` | `-v` | prompted | Video id, or a `youtube.com/watch?v=`, `youtu.be/`, or Shorts URL. Repeatable. Prompted on launch if omitted (Enter → sample video, or channel-only when channel watch is on). |
 | `--channel <id\|handle>` | — | _(none)_ | Channel id (`UC…`) or `@handle` to watch for new uploads. Passing it enables channel watch. |
 | `--credentials <path>` | — | `~/.claude/.credentials.google.json` | Path to the OAuth client credentials JSON. |
 | `--output <path>` | `-o` | _(none)_ | Write the full comment-thread JSON snapshot to this file. |
@@ -85,7 +85,7 @@ dotnet run -- --video fY1cXdAry60
 dotnet run -- --video "https://youtu.be/fY1cXdAry60"
 dotnet run -- --video fY1cXdAry60 --video dQw4w9WgXcQ   # watch several videos
 
-# Watch a channel's new uploads and their comments (no video id needed)
+# Watch a channel's new uploads and their comments (press Enter at the prompt for channel-only)
 dotnet run -- --channel @niftyguru4525
 
 # One-shot: list all comments, then exit
@@ -111,7 +111,7 @@ dotnet run -- --video fY1cXdAry60       # watch a specific video
 
 It checks the **newest `Polling.FetchCount`** comments (`order=time`, newest-first) on **every watched video** every `Polling.IntervalSeconds` seconds, keeps a baseline of known comment ids in memory, and sends an email whenever a new comment or reply appears — the body groups comments by video and carries the newest `Notifications.MaxCommentsInEmail` comments (`0` = all). Each poll also prints the latest 5 comments (newest first) across all watched videos. Each video's first successful poll only records the baseline — it does **not** email about pre-existing comments. Stop the watcher with Ctrl+C.
 
-The video id is optional when channel watch is enabled: with no `--video`, the app launches **channel-only** (no video prompt), watches the channel for new uploads, and automatically starts watching the comments on each new upload. The list of watched video ids grows as the channel uploads new videos.
+The video id is optional when channel watch is enabled: with no `--video`, the app still prompts for a video id — press Enter to run **channel-only** (no seed video), or paste an id to also watch that video. Either way it watches the channel for new uploads and automatically starts watching the comments on each new upload. The list of watched video ids grows as the channel uploads new videos.
 
 Configuration (`appsettings.json`):
 

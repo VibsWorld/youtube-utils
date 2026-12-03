@@ -129,7 +129,7 @@ Details worth knowing:
 
 ## 6. Data retrieval and pagination (one-shot mode)
 
-When no video is supplied on the command line, `Program.cs` prompts the user to paste a URL or id at launch (an empty response falls back to the sample video).
+When no video is supplied on the command line, `Program.cs` prompts the user to paste a URL or id at launch — an empty response falls back to the sample video (or runs channel-only when channel watch is enabled in watch mode).
 
 This is the `--once` path.
 
