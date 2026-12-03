@@ -20,6 +20,7 @@ public sealed class ChannelPollingService : BackgroundService
     private readonly ChannelWatchOptions _channelWatch;
     private readonly NotificationOptions _notifications;
     private readonly EmailSettings _emailSettings;
+    private readonly WatchedVideoRegistry _watchedVideos;
 
     private readonly HashSet<string> _knownVideoIds = new(StringComparer.Ordinal);
 
@@ -32,7 +33,8 @@ public sealed class ChannelPollingService : BackgroundService
         PollingOptions polling,
         ChannelWatchOptions channelWatch,
         NotificationOptions notifications,
-        EmailSettings emailSettings)
+        EmailSettings emailSettings,
+        WatchedVideoRegistry watchedVideos)
     {
         _youtube = youtube;
         _tokenProvider = tokenProvider;
@@ -41,6 +43,7 @@ public sealed class ChannelPollingService : BackgroundService
         _channelWatch = channelWatch;
         _notifications = notifications;
         _emailSettings = emailSettings;
+        _watchedVideos = watchedVideos;
     }
 
     private int FetchCount => Math.Clamp(_channelWatch.FetchCount, 1, 50);
@@ -71,6 +74,15 @@ public sealed class ChannelPollingService : BackgroundService
                 {
                     await ApplyMembershipHeuristicAsync(newVideos, stoppingToken);
                     Print(newVideos);
+
+                    var added = _watchedVideos.AddRange(
+                        newVideos.Select(v => new WatchedVideo { VideoId = v.VideoId, Title = v.Title }));
+                    if (added.Count > 0)
+                    {
+                        Console.WriteLine($"  Now watching comments on {added.Count} new video(s).");
+                        Console.WriteLine();
+                    }
+
                     await NotifyAsync(newVideos, channelTitle, channelId, stoppingToken);
                 }
             }

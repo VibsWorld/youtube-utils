@@ -7,8 +7,8 @@ Repository: <https://github.com/VibsWorld/youtube-utils>
 ## 1. Goals and scope
 
 - **One-shot** (`--once`): read **all** comments (top-level threads + replies) for a single video.
-- **Watch** (default): poll the **newest `Polling.FetchCount`** comments on an interval and email on new comments.
-- **Channel watch** (optional): poll the **newest `ChannelWatch.FetchCount`** uploads of a channel on an interval and email on new videos.
+- **Watch** (default): poll the **newest `Polling.FetchCount`** comments of every watched video on an interval and email on new comments.
+- **Channel watch** (optional): poll the **newest `ChannelWatch.FetchCount`** uploads of a channel on an interval, email on new videos, and add those new uploads to the comment watcher's watched set.
 - Authenticate with **OAuth 2.0** using a Desktop ("installed") client — no API key required.
 - Use **native, typed `HttpClient`** instances registered through **`IHttpClientFactory`** (no hand-rolled `HttpClient`, no external REST SDK).
 - Cache the OAuth token so consent happens only once.
@@ -72,6 +72,7 @@ builder.Services.AddSingleton(builder.Configuration.GetSection("Polling").Get<Po
 builder.Services.AddSingleton(builder.Configuration.GetSection("EmailSettings").Get<EmailSettings>() ?? new());
 builder.Services.AddSingleton(builder.Configuration.GetSection("Notifications").Get<NotificationOptions>() ?? new());
 builder.Services.AddSingleton(builder.Configuration.GetSection("ChannelWatch").Get<ChannelWatchOptions>() ?? new());
+builder.Services.AddSingleton(new WatchedVideoRegistry()); // shared video-id list (seeded from --video, grown by ChannelPollingService)
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 if (options.Watch) builder.Services.AddHostedService<CommentPollingService>();
 if (options.Watch && channelWatch.Enabled) builder.Services.AddHostedService<ChannelPollingService>();
@@ -142,11 +143,11 @@ This is the `--once` path.
 
 ## 7. Background watcher and email notifications (watch mode)
 
-`CommentPollingService` (a `BackgroundService`) drives the watch mode (the default). On startup it acquires the token once (so interactive consent isn't repeated per poll), then loops:
+`CommentPollingService` (a `BackgroundService`) drives the watch mode (the default). On startup it acquires the token once (so interactive consent isn't repeated per poll), then loops over every video in the shared `WatchedVideoRegistry`:
 
-1. Fetch the **newest `Polling.FetchCount`** comment threads (`order=time`, newest first) in a single API call, flattened with `CommentFlattener`.
+1. For each watched video, fetch the **newest `Polling.FetchCount`** comment threads (`order=time`, newest first) in a single API call, flattened with `CommentFlattener`. A per-video try/catch keeps one bad video from stopping the whole poll.
 2. Diff the comment ids against an in-memory `HashSet` of known ids. New ids = new comments (or replies).
-3. The **first** poll only records the baseline and never emails; subsequent polls that find new comments print them and, if notifications are enabled, email a summary via `IEmailSender`.
+3. Each video's **first successful** poll only records the baseline and never emails; later new comments on a baselined video print and, if notifications are enabled, email a summary via `IEmailSender`.
 4. Sleep for `Polling.IntervalSeconds`, then repeat. Ctrl+C cancels via the host's `stoppingToken`.
 
 New-comment detection is id-based, so it does not flag edits or deletions — only genuinely new comments. The baseline is in-memory, so a restart re-baselines (see Extension points for a persistence idea). Each poll also prints the latest 5 comments (newest first) to the console, independent of whether anything new arrived.
@@ -159,13 +160,15 @@ New-comment detection is id-based, so it does not flag edits or deletions — on
 
 1. Resolve the channel via `channels.list` (`part=snippet,contentDetails`, filtered by `id` for a `UC…` id or `forHandle` otherwise) to obtain `contentDetails.relatedPlaylists.uploads`.
 2. Fetch the **newest `ChannelWatch.FetchCount`** items from that playlist (`playlistItems.list`, `part=snippet`, `order=date` → newest first; YouTube caps a page at 50).
-3. Diff `snippet.resourceId.videoId` against an in-memory `HashSet` of known ids — the first poll only baselines; later new ids print and email via `IEmailSender`, capped at `ChannelWatch.MaxVideosInEmail` (`0` = all). Each poll also prints the latest 5 uploads.
+3. Diff `snippet.resourceId.videoId` against an in-memory `HashSet` of known ids — the first poll only baselines; later new ids print and email via `IEmailSender`, capped at `ChannelWatch.MaxVideosInEmail` (`0` = all). Each poll also prints the latest 5 uploads, and every newly-detected video is added to the shared `WatchedVideoRegistry` so `CommentPollingService` starts watching its comments.
 
 **Membership classification.** The Data API v3 has no members-only flag. Members-only videos are simply absent from the uploads playlist unless the authenticated account is a member, so the watcher only ever sees videos that account can access. For videos it *can* see, `ChannelPollingService` optionally labels each new upload by calling `videos.list` (`part=statistics`): a missing `statistics.viewCount` is treated as **"members-only (likely)"**, a present count as **"public"**. This is a heuristic, not authoritative — live/premiere videos can also hide the count. Set `ChannelWatch.IncludeMembershipCheck` to `false` to skip the extra call.
 
 ## 8. Models
 
 `Models/YouTubeModels.cs` holds the comment response DTOs — `CommentThreadListResponse`, `CommentThread`, `CommentThreadSnippet`, `Comment`, `CommentSnippet`, `CommentReplies`, `PageInfo`, plus `YouTubeErrorResponse`/`YouTubeApiException` for API errors. `Models/ChannelModels.cs` holds the channel/upload DTOs — `ChannelListResponse`, `ChannelItem`, `ChannelContentDetails`, `PlaylistItemListResponse`, `PlaylistItem`, `VideoListResponse`, `VideoItem`, `VideoStatistics`. Properties are mapped with `[JsonPropertyName]` to the API's camelCase field names.
+
+`Services/WatchedVideoRegistry.cs` (with the `WatchedVideo` / `WatchedComment` working types) is the shared, thread-safe list of videos whose comments are being watched.
 
 `Auth/Models.cs` holds `GoogleOAuthCredentials` (the credentials-file shape, including the cached token), `TokenResponse` (token endpoint), and `StoredToken` (the cached token, persisted in the credentials file).
 

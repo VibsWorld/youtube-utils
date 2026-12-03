@@ -10,12 +10,31 @@ using YoutubeUtils.Services;
 
 var options = AppOptions.Parse(args);
 
-if (!options.VideoProvided)
+var builder = Host.CreateApplicationBuilder(args);
+
+// Channel-watch settings must be known before the video prompt: with channel watch
+// enabled and no --video, the app runs "channel-only" and skips the video prompt.
+var channelWatch =
+    builder.Configuration.GetSection("ChannelWatch").Get<ChannelWatchOptions>() ?? new ChannelWatchOptions();
+if (options.ChannelProvided)
 {
-    options.Video = PromptForVideo();
+    channelWatch.Enabled = true;
+    channelWatch.ChannelId = options.ChannelId;
 }
 
-var builder = Host.CreateApplicationBuilder(args);
+var channelOnly = options.Watch && channelWatch.Enabled && options.Videos.Count == 0;
+
+if (options.Videos.Count == 0 && !channelOnly)
+{
+    options.Videos.Add(PromptForVideo());
+}
+
+// Seed the comment watcher with the video(s) supplied on the command line / prompt.
+var watchedVideos = new WatchedVideoRegistry();
+foreach (var value in options.Videos)
+{
+    watchedVideos.AddRange(new[] { new WatchedVideo { VideoId = VideoIdParser.Resolve(value) } });
+}
 
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton(LoadCredentials(options.CredentialsPath));
@@ -43,15 +62,8 @@ builder.Services.AddSingleton(
     builder.Configuration.GetSection("EmailSettings").Get<EmailSettings>() ?? new EmailSettings());
 builder.Services.AddSingleton(
     builder.Configuration.GetSection("Notifications").Get<NotificationOptions>() ?? new NotificationOptions());
-
-var channelWatch =
-    builder.Configuration.GetSection("ChannelWatch").Get<ChannelWatchOptions>() ?? new ChannelWatchOptions();
-if (options.ChannelProvided)
-{
-    channelWatch.Enabled = true;
-    channelWatch.ChannelId = options.ChannelId;
-}
 builder.Services.AddSingleton(channelWatch);
+builder.Services.AddSingleton(watchedVideos);
 
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
