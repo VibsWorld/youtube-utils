@@ -92,7 +92,7 @@ public sealed class ChannelPollingService : BackgroundService
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Channel poll failed: {ex.Message}");
+                Console.Error.WriteLine($"[{IndianTime.Clock(DateTimeOffset.Now)}] Channel poll failed: {ex.Message}");
             }
 
             try
@@ -144,7 +144,7 @@ public sealed class ChannelPollingService : BackgroundService
             return new();
         }
 
-        Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Polled: {uploads.Count} upload(s) total; {newVideos.Count} new.");
+        Console.WriteLine($"[{IndianTime.Clock(DateTimeOffset.Now)}] Polled: {uploads.Count} upload(s) total; {newVideos.Count} new.");
         PrintLatest(uploads);
         return newVideos;
     }
@@ -195,7 +195,7 @@ public sealed class ChannelPollingService : BackgroundService
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Membership check failed (omitting access labels): {ex.Message}");
+            Console.Error.WriteLine($"[{IndianTime.Clock(DateTimeOffset.Now)}] Membership check failed (omitting access labels): {ex.Message}");
         }
     }
 
@@ -204,7 +204,7 @@ public sealed class ChannelPollingService : BackgroundService
         foreach (var video in videos)
         {
             var access = AccessLabel(video);
-            Console.WriteLine($"  [{video.Title}] {video.PublishedAt}");
+            Console.WriteLine($"  [{video.Title}] {IndianTime.Humane(video.PublishedAt)}");
             Console.WriteLine($"      {AccessPrefix(access)}https://www.youtube.com/watch?v={video.VideoId}");
         }
 
@@ -230,7 +230,7 @@ public sealed class ChannelPollingService : BackgroundService
         {
             index++;
             var access = AccessLabel(video);
-            Console.WriteLine($"  {index}. [{video.Title}] {video.PublishedAt}");
+            Console.WriteLine($"  {index}. [{video.Title}] {IndianTime.Humane(video.PublishedAt)}");
             Console.WriteLine($"        {AccessPrefix(access)}https://www.youtube.com/watch?v={video.VideoId}");
         }
 
@@ -310,7 +310,7 @@ public sealed class ChannelPollingService : BackgroundService
         {
             index++;
             var title = string.IsNullOrEmpty(video.Title) ? "(untitled)" : video.Title;
-            var published = string.IsNullOrEmpty(video.PublishedAt) ? "unknown time" : video.PublishedAt;
+            var published = IndianTime.PublishedAt(video.PublishedAt);
             var access = AccessLabel(video);
 
             lines.Add($"{index}. {title}{(string.IsNullOrEmpty(access) ? string.Empty : $" — {access}")} — {published}");

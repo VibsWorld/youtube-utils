@@ -86,7 +86,7 @@ public sealed class CommentPollingService : BackgroundService
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Poll failed: {ex.Message}");
+                Console.Error.WriteLine($"[{IndianTime.Clock(DateTimeOffset.Now)}] Poll failed: {ex.Message}");
             }
 
             try
@@ -116,7 +116,7 @@ public sealed class CommentPollingService : BackgroundService
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Failed to fetch comments for video {video.VideoId}: {ex.Message}");
+                Console.Error.WriteLine($"[{IndianTime.Clock(DateTimeOffset.Now)}] Failed to fetch comments for video {video.VideoId}: {ex.Message}");
                 continue;
             }
 
@@ -151,7 +151,7 @@ public sealed class CommentPollingService : BackgroundService
             _registry.MarkBaselined(video.VideoId);
         }
 
-        Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Polled {videos.Count} video(s): {allComments.Count} comment(s) total; {newComments.Count} new.");
+        Console.WriteLine($"[{IndianTime.Clock(DateTimeOffset.Now)}] Polled {videos.Count} video(s): {allComments.Count} comment(s) total; {newComments.Count} new.");
         PrintLatest(allComments);
         return newComments;
     }
@@ -176,7 +176,7 @@ public sealed class CommentPollingService : BackgroundService
             var indent = string.IsNullOrEmpty(snippet.ParentId) ? string.Empty : "    ↳ (reply) ";
             var text = snippet.TextDisplay.Replace("\n", "\n      ", StringComparison.Ordinal);
 
-            Console.WriteLine($"  {indent}[{VideoLabel(item)}] {snippet.AuthorDisplayName} · {snippet.PublishedAt}");
+            Console.WriteLine($"  {indent}[{VideoLabel(item)}] {snippet.AuthorDisplayName} · {IndianTime.Humane(snippet.PublishedAt)}");
             Console.WriteLine($"      {text}");
         }
 
@@ -206,7 +206,7 @@ public sealed class CommentPollingService : BackgroundService
             var indent = string.IsNullOrEmpty(snippet.ParentId) ? string.Empty : "    ↳ (reply) ";
             var text = snippet.TextDisplay.Replace("\n", "\n        ", StringComparison.Ordinal);
 
-            Console.WriteLine($"  {index}. {indent}[{VideoLabel(item)}] {snippet.AuthorDisplayName} · {snippet.PublishedAt}");
+            Console.WriteLine($"  {index}. {indent}[{VideoLabel(item)}] {snippet.AuthorDisplayName} · {IndianTime.Humane(snippet.PublishedAt)}");
             Console.WriteLine($"        {text}");
         }
 
@@ -295,7 +295,7 @@ public sealed class CommentPollingService : BackgroundService
 
             index++;
             var author = string.IsNullOrEmpty(snippet.AuthorDisplayName) ? "Unknown" : snippet.AuthorDisplayName;
-            var published = string.IsNullOrEmpty(snippet.PublishedAt) ? "unknown time" : snippet.PublishedAt;
+            var published = IndianTime.PublishedAt(snippet.PublishedAt);
             var reply = string.IsNullOrEmpty(snippet.ParentId) ? string.Empty : " (reply)";
 
             lines.Add($"{index}. {author}{reply} — {published}");

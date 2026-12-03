@@ -113,7 +113,7 @@ public sealed class App
             var indent = string.IsNullOrEmpty(snippet.ParentId) ? string.Empty : "    ↳ (reply) ";
             var text = snippet.TextDisplay.Replace("\n", "\n        ", StringComparison.Ordinal);
 
-            Console.WriteLine($"{index,4}. {indent}[{snippet.AuthorDisplayName}] {snippet.LikeCount} likes · {snippet.PublishedAt}");
+            Console.WriteLine($"{index,4}. {indent}[{snippet.AuthorDisplayName}] {snippet.LikeCount} likes · {IndianTime.Humane(snippet.PublishedAt)}");
             Console.WriteLine($"        {text}");
             Console.WriteLine();
         }
