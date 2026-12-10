@@ -70,7 +70,7 @@ public sealed class App
             }
             else if (ex.StatusCode is 401 or 403)
             {
-                Console.Error.WriteLine("  If access was revoked or the token is invalid, remove the 'token' section from the credentials file and re-run.");
+                Console.Error.WriteLine("  If access was revoked or the token is invalid, re-run with --reauth to start the consent flow again.");
                 Console.Error.WriteLine($"  Credentials file: {_options.CredentialsPath}");
             }
 
