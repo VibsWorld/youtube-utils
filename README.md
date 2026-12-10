@@ -60,7 +60,7 @@ dotnet run -- --once      # one-shot listing of all comments
 
 On launch the app asks you to paste a YouTube video URL or id — press Enter to use the sample video, or, when channel watch is on, press Enter to run channel-only (no seed video). Pass `--video <id|url>` to skip the prompt. The first run then opens your browser for consent. Approve it and the token is cached in the credentials file itself, under a `token` section; later runs skip the browser.
 
-When a cached token exists, startup first shows a sign-in choice — press Enter to keep using it, or type `auth` to relaunch the Google consent dialog (useful for switching accounts or renewing a lapsed token). Pass `--reauth` to force the consent dialog without the prompt; non-interactive runs (redirected stdin) never block on it.
+When a cached token exists, startup first shows a sign-in choice — press Enter to keep using it, or type `auth` to relaunch the Google consent dialog (useful for switching accounts or renewing a lapsed token). To skip the prompt and force the consent dialog, run `dotnet run -- --reauth`; non-interactive runs (redirected stdin) never block on the prompt.
 
 ### Parameters
 
@@ -90,6 +90,12 @@ dotnet run -- --video fY1cXdAry60 --video dQw4w9WgXcQ   # watch several videos
 
 # Watch a channel's new uploads and their comments (press Enter at the prompt for channel-only)
 dotnet run -- --channel @niftyguru4525
+
+# Re-authorize with Google (e.g. after switching accounts, or when the cached
+# refresh token has expired/been revoked), without the startup prompt
+dotnet run -- --reauth
+dotnet run -- --reauth --channel @niftyguru4525
+dotnet run -- --reauth --once
 
 # One-shot: list all comments, then exit
 dotnet run -- --once

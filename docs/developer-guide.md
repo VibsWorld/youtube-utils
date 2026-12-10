@@ -126,6 +126,7 @@ Details worth knowing:
 - **Loopback listener.** `LoopbackRedirectListener` binds a raw `TcpListener` to `127.0.0.1` on an ephemeral port, reads the browser's redirected GET, extracts `code` (or `error`), and replies with a small HTML page. This avoids the URL-ACL / admin privileges that `HttpListener` sometimes requires and needs no extra packages.
 - **Request parameters.** `client_id`, `redirect_uri`, `response_type=code`, `scope=youtube.force-ssl`, `access_type=offline`, `prompt=consent`. `access_type=offline` + `prompt=consent` guarantee a refresh token.
 - **Token lifetime.** `TokenService` keeps the token in memory and refreshes it when it is within 30 seconds of expiry. `TokenStore` persists it to the credentials file's `token` section (preserving the existing `installed` section).
+- **Re-authorization.** A refresh token can die — Google expires **Testing**-status refresh tokens after 7 days, and revoked access or a password change produces the same error. `POST /token` then answers `400 invalid_grant`; `OAuthClient` surfaces that as `OAuthGrantException`, and `TokenService` drops the cached token (`TokenStore.Clear()`), reruns the consent flow, and carries on instead of failing every poll. Users can also force the consent dialog deliberately: startup offers `[Enter]` to keep the cached token or `[auth]` to re-consent, and `--reauth` skips the prompt. The prompt is skipped when no token is cached or stdin is redirected, so unattended runs never block.
 
 ## 6. Data retrieval and pagination (one-shot mode)
 
@@ -217,7 +218,7 @@ The app reads both its OAuth client credentials and its cached token from a sing
 ```
 
 - **`installed`** — the OAuth 2.0 "Desktop app" client, in Google's standard `client_secret.json` format. The app reads `client_id` and `client_secret` (for the authorization and refresh calls) but models and preserves every field, so writing the `token` section back never drops anything.
-- **`token`** — the cached token, added by this app on first consent and updated on every silent refresh. Delete this section to force a fresh consent.
+- **`token`** — the cached token, added by this app on first consent and updated on every silent refresh. To force a fresh consent, type `auth` at the startup prompt, pass `--reauth`, or delete this section.
 
 Both sections are secrets; the file lives outside the repository and must never be committed.
 
