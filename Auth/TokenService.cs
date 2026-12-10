@@ -36,17 +36,29 @@ public sealed class TokenService : ITokenProvider
         {
             if (_token is null)
             {
-                Console.WriteLine("No cached token found — starting the authorization flow.");
-                _token = await _auth.AuthorizeAsync(_credentials, ct);
-                _store.Save(_token);
-                return _token.AccessToken;
+                return await AuthorizeAsync(
+                    "No cached token found — starting the authorization flow.", ct);
             }
 
             // Refresh a little early to avoid using a token that expires mid-flight.
             if (_token.ExpiresAtUtc <= DateTimeOffset.UtcNow.AddSeconds(30))
             {
-                _token = await RefreshAsync(_token, ct);
-                _store.Save(_token);
+                try
+                {
+                    _token = await RefreshAsync(_token, ct);
+                    _store.Save(_token);
+                }
+                catch (OAuthGrantException)
+                {
+                    // The refresh token is dead (expired or revoked) — discard it and
+                    // ask the user to consent again instead of failing every poll.
+                    _store.Clear();
+                    _token = null;
+
+                    return await AuthorizeAsync(
+                        "The cached Google token has expired or been revoked — starting the authorization flow again.",
+                        ct);
+                }
             }
 
             return _token.AccessToken;
@@ -55,6 +67,14 @@ public sealed class TokenService : ITokenProvider
         {
             _gate.Release();
         }
+    }
+
+    private async Task<string> AuthorizeAsync(string message, CancellationToken ct)
+    {
+        Console.WriteLine(message);
+        _token = await _auth.AuthorizeAsync(_credentials, ct);
+        _store.Save(_token);
+        return _token.AccessToken;
     }
 
     private async Task<StoredToken> RefreshAsync(StoredToken current, CancellationToken ct)

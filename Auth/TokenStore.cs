@@ -30,4 +30,14 @@ public sealed class TokenStore
         _credentials.Token = token;
         File.WriteAllText(_credentialsPath, JsonSerializer.Serialize(_credentials, JsonOptions));
     }
+
+    /// <summary>
+    /// Drops the cached token from the credentials file. Called when the refresh
+    /// token has expired or been revoked, so a stale token is never reused.
+    /// </summary>
+    public void Clear()
+    {
+        _credentials.Token = null;
+        File.WriteAllText(_credentialsPath, JsonSerializer.Serialize(_credentials, JsonOptions));
+    }
 }

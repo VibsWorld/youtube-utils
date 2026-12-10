@@ -13,6 +13,7 @@ public sealed class GoogleOAuthCredentials
     public Installed? Installed { get; set; }
 
     [JsonPropertyName("token")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoredToken? Token { get; set; }
 }
 
