@@ -10,6 +10,18 @@ using YoutubeUtils.Services;
 
 var options = AppOptions.Parse(args);
 
+var credentials = LoadCredentials(options.CredentialsPath);
+
+// Startup sign-in choice: let the user deliberately relaunch the Google consent
+// dialog instead of only falling back to it after the cached token has failed.
+if (options.Reauthorize || PromptForReauthorization(credentials))
+{
+    // Dropping the cached token makes TokenService start the browser consent
+    // flow on the first request (it loads the token from this same instance).
+    credentials.Token = null;
+    Console.WriteLine("Discarding the cached Google token — the browser consent dialog opens on the first request.");
+}
+
 var builder = Host.CreateApplicationBuilder(args);
 
 // Channel-watch settings must be known before the video prompt: with channel watch
@@ -40,7 +52,7 @@ foreach (var value in options.Videos)
 }
 
 builder.Services.AddSingleton(options);
-builder.Services.AddSingleton(LoadCredentials(options.CredentialsPath));
+builder.Services.AddSingleton(credentials);
 
 // Typed client for the Google OAuth token endpoint.
 builder.Services.AddHttpClient<OAuthClient>(c => c.BaseAddress = new Uri("https://oauth2.googleapis.com/"));
@@ -125,6 +137,25 @@ static string PromptForVideo(bool channelOnly)
     }
 
     return input;
+}
+
+static bool PromptForReauthorization(GoogleOAuthCredentials credentials)
+{
+    // No cached token means the consent flow runs anyway, and a non-interactive
+    // run (redirected stdin, e.g. a scheduled task) must never block here.
+    if (credentials.Token is null || Console.IsInputRedirected)
+    {
+        return false;
+    }
+
+    Console.WriteLine();
+    Console.WriteLine("Google sign-in: a cached token is available.");
+    Console.WriteLine("  [Enter] continue with the cached token");
+    Console.WriteLine("  [auth]  re-run the Google consent dialog in the browser");
+    Console.Write("> ");
+
+    var input = Console.ReadLine()?.Trim();
+    return string.Equals(input, "auth", StringComparison.OrdinalIgnoreCase);
 }
 
 static string PromptForChannel()

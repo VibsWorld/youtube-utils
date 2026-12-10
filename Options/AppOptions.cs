@@ -44,6 +44,9 @@ public sealed class AppOptions
     /// <summary>When true, run the background watcher instead of a one-shot listing. Defaults to true.</summary>
     public bool Watch { get; set; } = true;
 
+    /// <summary>When true, discard the cached token and re-run the Google consent dialog at startup.</summary>
+    public bool Reauthorize { get; set; }
+
     public static AppOptions Parse(string[] args)
     {
         var options = new AppOptions();
@@ -84,6 +87,9 @@ public sealed class AppOptions
                 case "--once":
                     options.Watch = false;
                     break;
+                case "--reauth":
+                    options.Reauthorize = true;
+                    break;
                 case "--help" or "-h":
                     PrintUsage();
                     Environment.Exit(0);
@@ -118,6 +124,7 @@ public sealed class AppOptions
               --max-results <n>         Results per page, 1..100 (default: 100)
               --watch, -w               Poll for new comments and email on change (default)
               --once                    List all comments once, then exit
+              --reauth                  Discard the cached Google token and re-run the consent dialog
               --help, -h                Show this help
             """);
     }

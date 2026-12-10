@@ -53,8 +53,17 @@ public sealed class OAuthClient
         if (!response.IsSuccessStatusCode)
         {
             var body = await response.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException(
-                $"Token endpoint returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}");
+            var message = $"Token endpoint returned {(int)response.StatusCode} {response.ReasonPhrase}: {body}";
+
+            // invalid_grant means the refresh token itself is dead (expired or
+            // revoked) — a retry is pointless, the user must consent again.
+            if (response.StatusCode == System.Net.HttpStatusCode.BadRequest
+                && body.Contains("\"invalid_grant\"", StringComparison.Ordinal))
+            {
+                throw new OAuthGrantException(message);
+            }
+
+            throw new InvalidOperationException(message);
         }
 
         return await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken: ct)
